@@ -1,0 +1,763 @@
+import { useEffect, useState } from 'react';
+import {
+  BookmarkPlus,
+  Calculator,
+  CheckCircle2,
+  Loader2,
+  Scale,
+  Settings,
+  Sparkles,
+  Stethoscope,
+  Wand2,
+} from 'lucide-react';
+import type {
+  AppSettings,
+  DeluxeProgram,
+  MacroEstimateResult,
+  Recipe,
+  TextureDiagnosis,
+} from '../types/recipe';
+import { DELUXE_PROGRAMS, DIETARY_TAGS } from '../types/recipe';
+import {
+  adaptRecipeToDeluxe,
+  calculateMacros,
+  diagnoseTexture,
+  generateDeluxeRecipe,
+  getDemoDiagnosis,
+  getDemoMacros,
+  getDemoRecipe,
+} from '../services/geminiService';
+
+type AIToolTab = 'create' | 'adapt' | 'texture' | 'macros';
+
+interface AIStudioViewProps {
+  settings: AppSettings;
+  initialPrompt?: string;
+  onClearInitialPrompt?: () => void;
+  onSaveRecipe: (recipe: Recipe) => void;
+  onOpenSettings: () => void;
+}
+
+const SYMPTOMS = [
+  'Quedó polvoroso o arenoso',
+  'Tiene cristales de hielo',
+  'Quedó demasiado líquido / sopa',
+  'Pared helada dura en los bordes',
+  'Poco sabor / muy frío en boca',
+];
+
+export function AIStudioView({
+  settings,
+  initialPrompt,
+  onClearInitialPrompt,
+  onSaveRecipe,
+  onOpenSettings,
+}: AIStudioViewProps) {
+  const [activeTab, setActiveTab] = useState<AIToolTab>('create');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Create state
+  const [prompt, setPrompt] = useState('');
+  const [preferredProgram, setPreferredProgram] = useState<DeluxeProgram | 'Auto'>('Auto');
+  const [dietGoals, setDietGoals] = useState<string[]>(['Alto en Proteína']);
+  const [maxCalories, setMaxCalories] = useState('');
+  const [minProtein, setMinProtein] = useState('');
+  const [generatedRecipe, setGeneratedRecipe] = useState<Recipe | null>(null);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  // Adapt state
+  const [rawRecipe, setRawRecipe] = useState('');
+
+  // Texture state
+  const [symptom, setSymptom] = useState(SYMPTOMS[0]);
+  const [textureDetails, setTextureDetails] = useState('');
+  const [diagnosis, setDiagnosis] = useState<TextureDiagnosis | null>(null);
+
+  // Macros state
+  const [macroIngredients, setMacroIngredients] = useState('');
+  const [macroServings, setMacroServings] = useState(2);
+  const [macroResult, setMacroResult] = useState<MacroEstimateResult | null>(null);
+
+  const hasApiKey = Boolean(settings.geminiApiKey.trim());
+
+  useEffect(() => {
+    if (initialPrompt) {
+      setActiveTab('create');
+      setPrompt(initialPrompt);
+      onClearInitialPrompt?.();
+    }
+  }, [initialPrompt, onClearInitialPrompt]);
+
+  const toggleGoal = (goal: string) => {
+    setDietGoals((prev) => (prev.includes(goal) ? prev.filter((g) => g !== goal) : [...prev, goal]));
+  };
+
+  const handleGenerate = async (demoMode = false) => {
+    if (!prompt.trim()) {
+      setError('Cuéntale a la IA qué sabor, ingredientes o antojo tienes.');
+      return;
+    }
+    setError(null);
+    setSavedNotice(false);
+    setLoading(true);
+    try {
+      const result = demoMode
+        ? getDemoRecipe(prompt)
+        : await generateDeluxeRecipe(settings.geminiApiKey, settings.geminiModel, {
+            prompt,
+            program: preferredProgram,
+            dietaryGoals: dietGoals,
+            maxCalories,
+            minProtein,
+          });
+      setGeneratedRecipe(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo generar la receta.';
+      setError(msg === 'NO_API_KEY' ? 'Configura tu clave gratuita de Google Gemini en Ajustes o prueba el modo demo.' : msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAdapt = async (demoMode = false) => {
+    if (!rawRecipe.trim()) {
+      setError('Pega la receta que quieres adaptar al vaso Ninja Creami Deluxe (24 oz).');
+      return;
+    }
+    setError(null);
+    setSavedNotice(false);
+    setLoading(true);
+    try {
+      const result = demoMode
+        ? getDemoRecipe(rawRecipe)
+        : await adaptRecipeToDeluxe(settings.geminiApiKey, settings.geminiModel, rawRecipe);
+      setGeneratedRecipe(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo adaptar la receta.';
+      setError(msg === 'NO_API_KEY' ? 'Configura tu clave gratuita de Google Gemini en Ajustes o prueba el modo demo.' : msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDiagnose = async (demoMode = false) => {
+    setError(null);
+    setLoading(true);
+    try {
+      const result = demoMode
+        ? getDemoDiagnosis(symptom)
+        : await diagnoseTexture(settings.geminiApiKey, settings.geminiModel, symptom, textureDetails);
+      setDiagnosis(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo realizar el diagnóstico.';
+      setError(msg === 'NO_API_KEY' ? 'Configura tu clave gratuita de Google Gemini en Ajustes o prueba el modo demo.' : msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCalcMacros = async (demoMode = false) => {
+    if (!macroIngredients.trim()) {
+      setError('Escribe o pega los ingredientes de tu vaso para calcular los macros.');
+      return;
+    }
+    setError(null);
+    setLoading(true);
+    try {
+      const result = demoMode
+        ? getDemoMacros(macroServings)
+        : await calculateMacros(settings.geminiApiKey, settings.geminiModel, macroIngredients, macroServings);
+      setMacroResult(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudieron calcular los macros.';
+      setError(msg === 'NO_API_KEY' ? 'Configura tu clave gratuita de Google Gemini en Ajustes o prueba el modo demo.' : msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSaveGenerated = () => {
+    if (!generatedRecipe) return;
+    onSaveRecipe(generatedRecipe);
+    setSavedNotice(true);
+  };
+
+  return (
+    <section aria-label="Chef IA con Google Gemini">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Chef IA · Ninja Creami Deluxe</h1>
+          <p className="page-lead">
+            Impulsado por <strong>Google Gemini</strong> (plan gratuito de Google AI Studio) calibrado para vasos de 24 oz (710 ml).
+          </p>
+        </div>
+      </div>
+
+      {!hasApiKey && (
+        <div className="callout">
+          <div>
+            <strong>Aún no has agregado tu clave gratuita de Google Gemini.</strong>{' '}
+            Puedes obtenerla gratis en 30 segundos desde Google AI Studio o probar las herramientas en modo demo.
+          </div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenSettings}>
+            <Settings size={14} /> Configurar clave gratis
+          </button>
+        </div>
+      )}
+
+      <div className="ai-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'create'}
+          className={`ai-tab-card ${activeTab === 'create' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('create');
+            setError(null);
+          }}
+        >
+          <Wand2 size={20} />
+          <div>
+            <div className="ai-tab-title">Crear Receta</div>
+            <div className="ai-tab-sub">Desde ingredientes o macros</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'adapt'}
+          className={`ai-tab-card ${activeTab === 'adapt' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('adapt');
+            setError(null);
+          }}
+        >
+          <Scale size={20} />
+          <div>
+            <div className="ai-tab-title">Adaptar a 24 oz</div>
+            <div className="ai-tab-sub">De receta normal o 16 oz</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'texture'}
+          className={`ai-tab-card ${activeTab === 'texture' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('texture');
+            setError(null);
+          }}
+        >
+          <Stethoscope size={20} />
+          <div>
+            <div className="ai-tab-title">Doctor de Texturas</div>
+            <div className="ai-tab-sub">Polvoroso, hielo o líquido</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'macros'}
+          className={`ai-tab-card ${activeTab === 'macros' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('macros');
+            setError(null);
+          }}
+        >
+          <Calculator size={20} />
+          <div>
+            <div className="ai-tab-title">Calcular Macros</div>
+            <div className="ai-tab-sub">Calorías, proteína y swaps</div>
+          </div>
+        </button>
+      </div>
+
+      {error && <div className="callout error">{error}</div>}
+
+      {/* TAB 1: CREATE RECIPE */}
+      {activeTab === 'create' && (
+        <div className="surface-panel">
+          <div className="form-grid">
+            <div className="field">
+              <label className="field-label" htmlFor="ai-prompt">
+                ¿Qué helado quieres crear o qué ingredientes tienes a mano?
+              </label>
+              <textarea
+                id="ai-prompt"
+                className="textarea"
+                placeholder="Ej. Tengo leche de almendra, yogurt griego, proteína de vainilla y fresas. Quiero un helado súper cremoso con menos de 350 kcal."
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+              />
+            </div>
+
+            <div className="form-grid form-grid-3">
+              <div className="field">
+                <label className="field-label" htmlFor="ai-prog">
+                  Programa Deluxe
+                </label>
+                <select
+                  id="ai-prog"
+                  className="select"
+                  value={preferredProgram}
+                  onChange={(e) => setPreferredProgram(e.target.value as DeluxeProgram | 'Auto')}
+                >
+                  <option value="Auto">Automático (recomendado)</option>
+                  {DELUXE_PROGRAMS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="ai-cal">
+                  Máx. calorías (vaso 24 oz)
+                </label>
+                <input
+                  id="ai-cal"
+                  type="number"
+                  className="input"
+                  placeholder="Ej. 400 (opcional)"
+                  value={maxCalories}
+                  onChange={(e) => setMaxCalories(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="ai-pro">
+                  Mín. proteína (g)
+                </label>
+                <input
+                  id="ai-pro"
+                  type="number"
+                  className="input"
+                  placeholder="Ej. 35 (opcional)"
+                  value={minProtein}
+                  onChange={(e) => setMinProtein(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <span className="field-label">Preferencias</span>
+              <div className="tag-row">
+                {DIETARY_TAGS.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className={`chip ${dietGoals.includes(tag) ? 'active' : ''}`}
+                    onClick={() => toggleGoal(tag)}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => handleGenerate(false)}
+                disabled={loading || !hasApiKey}
+              >
+                {loading ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />}
+                {loading ? 'Creando receta Deluxe...' : 'Crear receta con Gemini'}
+              </button>
+              {!hasApiKey && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => handleGenerate(true)}
+                  disabled={loading}
+                >
+                  Probar en modo Demo
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: ADAPT TO 24 OZ */}
+      {activeTab === 'adapt' && (
+        <div className="surface-panel">
+          <div className="form-grid">
+            <div className="field">
+              <label className="field-label" htmlFor="ai-adapt-text">
+                Pega aquí cualquier receta de helado tradicional o de Ninja Creami normal (16 oz)
+              </label>
+              <textarea
+                id="ai-adapt-text"
+                className="textarea"
+                rows={5}
+                placeholder="Ej. 1 taza de leche, 1/2 taza de crema, 2 cdas de cacao, 3 cdas de azúcar, 1 cdta de vainilla..."
+                value={rawRecipe}
+                onChange={(e) => setRawRecipe(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => handleAdapt(false)}
+                disabled={loading || !hasApiKey}
+              >
+                {loading ? <Loader2 size={16} className="spin" /> : <Scale size={16} />}
+                {loading ? 'Escalando a 24 oz...' : 'Adaptar a Deluxe 24 oz'}
+              </button>
+              {!hasApiKey && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => handleAdapt(true)}
+                  disabled={loading}
+                >
+                  Probar en modo Demo
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* GENERATED OR ADAPTED RECIPE PREVIEW */}
+      {(activeTab === 'create' || activeTab === 'adapt') && generatedRecipe && (
+        <div className="surface-panel" style={{ marginTop: 22 }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              marginBottom: 16,
+              paddingBottom: 14,
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div>
+              <span className="mini-tag ai" style={{ marginBottom: 6, display: 'inline-block' }}>
+                {generatedRecipe.program} · Deluxe 24 oz
+              </span>
+              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.5rem', margin: '2px 0' }}>
+                {generatedRecipe.title}
+              </h2>
+              <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
+                {generatedRecipe.subtitle}
+              </p>
+            </div>
+            <button
+              type="button"
+              className={`btn ${savedNotice ? 'btn-secondary' : 'btn-primary'}`}
+              onClick={handleSaveGenerated}
+              disabled={savedNotice}
+            >
+              {savedNotice ? <CheckCircle2 size={16} /> : <BookmarkPlus size={16} />}
+              {savedNotice ? 'Guardada en tu recetario' : 'Guardar en mi Recetario'}
+            </button>
+          </div>
+
+          <div className="detail-columns">
+            <div>
+              <h3 className="section-heading">Ingredientes (24 oz)</h3>
+              <ul className="ingredient-list">
+                {generatedRecipe.ingredients.map((ing) => (
+                  <li key={ing.id} className="ingredient-item" style={{ cursor: 'default' }}>
+                    <span className="ingredient-qty">
+                      {ing.amount} {ing.unit}
+                    </span>
+                    <span>
+                      {ing.item}
+                      {ing.group !== 'base' && (
+                        <em style={{ marginLeft: 6, color: 'var(--ink-muted)', fontSize: '0.78rem' }}>
+                          ({ing.group})
+                        </em>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <h3 className="section-heading">Pasos Deluxe</h3>
+              <ol className="step-list">
+                {generatedRecipe.steps.map((s, idx) => (
+                  <li key={idx} className="step-item">
+                    <span className="step-num">{idx + 1}</span>
+                    <span>{s}</span>
+                  </li>
+                ))}
+              </ol>
+              {generatedRecipe.notes && (
+                <p
+                  style={{
+                    marginTop: 14,
+                    padding: '12px 14px',
+                    background: 'var(--bg-linen)',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '0.86rem',
+                    color: 'var(--ink-secondary)',
+                  }}
+                >
+                  <strong>Nota del Chef:</strong> {generatedRecipe.notes}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="macro-grid" style={{ marginTop: 16 }}>
+            <div className="macro-cell">
+              <div className="macro-num">{generatedRecipe.macros.calories}</div>
+              <div className="macro-lbl">kcal (vaso)</div>
+            </div>
+            <div className="macro-cell">
+              <div className="macro-num" style={{ color: 'var(--accent-pistachio)' }}>
+                {generatedRecipe.macros.protein} g
+              </div>
+              <div className="macro-lbl">Proteína</div>
+            </div>
+            <div className="macro-cell">
+              <div className="macro-num">{generatedRecipe.macros.carbs} g</div>
+              <div className="macro-lbl">Carbos</div>
+            </div>
+            <div className="macro-cell">
+              <div className="macro-num">{generatedRecipe.macros.fat} g</div>
+              <div className="macro-lbl">Grasas</div>
+            </div>
+            <div className="macro-cell">
+              <div className="macro-num">{generatedRecipe.macros.sugar} g</div>
+              <div className="macro-lbl">Azúcar</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: TEXTURE DOCTOR */}
+      {activeTab === 'texture' && (
+        <div className="surface-panel">
+          <div className="form-grid">
+            <div className="field">
+              <span className="field-label">¿Qué le pasó a tu helado?</span>
+              <div className="tag-row">
+                {SYMPTOMS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`chip ${symptom === s ? 'active' : ''}`}
+                    onClick={() => setSymptom(s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="tex-details">
+                Cuéntanos qué ingredientes usaste y qué programa corriste (opcional)
+              </label>
+              <textarea
+                id="tex-details"
+                className="textarea"
+                placeholder="Ej. Usé leche de almendra, 1 scoop de proteína whey y edulcorante. Lo corrí en Ice Cream."
+                value={textureDetails}
+                onChange={(e) => setTextureDetails(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => handleDiagnose(false)}
+                disabled={loading || !hasApiKey}
+              >
+                {loading ? <Loader2 size={16} className="spin" /> : <Stethoscope size={16} />}
+                {loading ? 'Analizando textura...' : 'Diagnosticar con Gemini'}
+              </button>
+              {!hasApiKey && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => handleDiagnose(true)}
+                  disabled={loading}
+                >
+                  Ver diagnóstico Demo
+                </button>
+              )}
+            </div>
+          </div>
+
+          {diagnosis && (
+            <div style={{ marginTop: 22, paddingTop: 20, borderTop: '1px solid var(--border-subtle)' }}>
+              <div style={{ marginBottom: 16 }}>
+                <span className="mini-tag ai">Causa probable</span>
+                {diagnosis.recommendedProgram && (
+                  <span className="mini-tag protein" style={{ marginLeft: 8 }}>
+                    Programa ideal: {diagnosis.recommendedProgram}
+                  </span>
+                )}
+                <p style={{ marginTop: 8, marginBottom: 0 }}>{diagnosis.cause}</p>
+              </div>
+
+              <div className="detail-columns">
+                <div>
+                  <h3 className="section-heading">Cómo salvarlo AHORA MISMO</h3>
+                  <ol className="step-list">
+                    {diagnosis.immediateFix.map((fix, i) => (
+                      <li key={i} className="step-item">
+                        <span className="step-num">{i + 1}</span>
+                        <span>{fix}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+
+                <div>
+                  <h3 className="section-heading">Para que salga perfecto la próxima vez</h3>
+                  <ul className="ingredient-list">
+                    {diagnosis.nextBatchTips.map((tip, i) => (
+                      <li key={i} className="ingredient-item" style={{ cursor: 'default' }}>
+                        <span>{tip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: MACRO CALCULATOR */}
+      {activeTab === 'macros' && (
+        <div className="surface-panel">
+          <div className="form-grid">
+            <div className="field">
+              <label className="field-label" htmlFor="macro-list">
+                Lista de ingredientes de tu vaso Ninja Creami Deluxe
+              </label>
+              <textarea
+                id="macro-list"
+                className="textarea"
+                rows={4}
+                placeholder={'400 ml leche descremada\n35 g proteína whey vainilla\n15 g cacao sin azúcar\n2 galletas Oreo'}
+                value={macroIngredients}
+                onChange={(e) => setMacroIngredients(e.target.value)}
+              />
+            </div>
+
+            <div className="field" style={{ maxWidth: 220 }}>
+              <label className="field-label" htmlFor="macro-serv">
+                ¿En cuántas porciones lo divides?
+              </label>
+              <input
+                id="macro-serv"
+                type="number"
+                min={1}
+                max={8}
+                className="input"
+                value={macroServings}
+                onChange={(e) => setMacroServings(Math.max(1, Number(e.target.value)))}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => handleCalcMacros(false)}
+                disabled={loading || !hasApiKey}
+              >
+                {loading ? <Loader2 size={16} className="spin" /> : <Calculator size={16} />}
+                {loading ? 'Calculando...' : 'Calcular Macros con Gemini'}
+              </button>
+              {!hasApiKey && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => handleCalcMacros(true)}
+                  disabled={loading}
+                >
+                  Ver cálculo Demo
+                </button>
+              )}
+            </div>
+          </div>
+
+          {macroResult && (
+            <div style={{ marginTop: 22, paddingTop: 20, borderTop: '1px solid var(--border-subtle)' }}>
+              <h3 className="section-heading">Total del Vaso Completo (24 oz)</h3>
+              <div className="macro-grid" style={{ marginBottom: 16 }}>
+                <div className="macro-cell">
+                  <div className="macro-num">{macroResult.totalPint.calories}</div>
+                  <div className="macro-lbl">kcal</div>
+                </div>
+                <div className="macro-cell">
+                  <div className="macro-num" style={{ color: 'var(--accent-pistachio)' }}>
+                    {macroResult.totalPint.protein} g
+                  </div>
+                  <div className="macro-lbl">Proteína</div>
+                </div>
+                <div className="macro-cell">
+                  <div className="macro-num">{macroResult.totalPint.carbs} g</div>
+                  <div className="macro-lbl">Carbos</div>
+                </div>
+                <div className="macro-cell">
+                  <div className="macro-num">{macroResult.totalPint.fat} g</div>
+                  <div className="macro-lbl">Grasas</div>
+                </div>
+                <div className="macro-cell">
+                  <div className="macro-num">{macroResult.totalPint.sugar} g</div>
+                  <div className="macro-lbl">Azúcar</div>
+                </div>
+              </div>
+
+              <h3 className="section-heading">Por Porción (1 / {macroResult.servings} del vaso)</h3>
+              <div className="macro-grid" style={{ marginBottom: 16 }}>
+                <div className="macro-cell">
+                  <div className="macro-num">{macroResult.perServing.calories}</div>
+                  <div className="macro-lbl">kcal</div>
+                </div>
+                <div className="macro-cell">
+                  <div className="macro-num" style={{ color: 'var(--accent-pistachio)' }}>
+                    {macroResult.perServing.protein} g
+                  </div>
+                  <div className="macro-lbl">Proteína</div>
+                </div>
+                <div className="macro-cell">
+                  <div className="macro-num">{macroResult.perServing.carbs} g</div>
+                  <div className="macro-lbl">Carbos</div>
+                </div>
+                <div className="macro-cell">
+                  <div className="macro-num">{macroResult.perServing.fat} g</div>
+                  <div className="macro-lbl">Grasas</div>
+                </div>
+                <div className="macro-cell">
+                  <div className="macro-num">{macroResult.perServing.sugar} g</div>
+                  <div className="macro-lbl">Azúcar</div>
+                </div>
+              </div>
+
+              <div className="callout success" style={{ marginBottom: 0 }}>
+                <div>
+                  <strong>Tip para mejorar tus macros:</strong> {macroResult.healthierSwap}
+                  <div style={{ fontSize: '0.8rem', marginTop: 4, opacity: 0.85 }}>{macroResult.notes}</div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

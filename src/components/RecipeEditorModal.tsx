@@ -1,0 +1,470 @@
+import { useState, type FormEvent } from 'react';
+import { Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import type { DeluxeProgram, Ingredient, Recipe, SpinMode } from '../types/recipe';
+import { DELUXE_PROGRAMS, DIETARY_TAGS, PRESET_IMAGES } from '../types/recipe';
+
+interface RecipeEditorModalProps {
+  initialRecipe?: Recipe | null;
+  onSave: (recipe: Recipe) => void;
+  onClose: () => void;
+  onEstimateMacros: (ingredientsText: string, servings: number) => Promise<Recipe['macros'] | null>;
+}
+
+export function RecipeEditorModal({
+  initialRecipe,
+  onSave,
+  onClose,
+  onEstimateMacros,
+}: RecipeEditorModalProps) {
+  const [title, setTitle] = useState(initialRecipe?.title || '');
+  const [subtitle, setSubtitle] = useState(initialRecipe?.subtitle || '');
+  const [program, setProgram] = useState<DeluxeProgram>(initialRecipe?.program || 'Lite Ice Cream');
+  const [spinMode, setSpinMode] = useState<SpinMode>(initialRecipe?.spinMode || 'Full');
+  const [freezeHours, setFreezeHours] = useState(initialRecipe?.freezeHours ?? 24);
+  const [respinCount, setRespinCount] = useState(initialRecipe?.respinCount ?? 1);
+  const [servings, setServings] = useState(initialRecipe?.servings ?? 2);
+  const [imageUrl, setImageUrl] = useState(initialRecipe?.imageUrl || PRESET_IMAGES[0].url);
+  const [notes, setNotes] = useState(initialRecipe?.notes || '');
+  const [tags, setTags] = useState<string[]>(initialRecipe?.tags || []);
+
+  const [ingredients, setIngredients] = useState<Ingredient[]>(
+    initialRecipe?.ingredients.length
+      ? initialRecipe.ingredients
+      : [
+          { id: 'ing-1', amount: '450', unit: 'ml', item: 'Leche', group: 'base' },
+          { id: 'ing-2', amount: '35', unit: 'g', item: 'Proteína en polvo', group: 'base' },
+        ]
+  );
+
+  const [stepsText, setStepsText] = useState(
+    initialRecipe?.steps.length
+      ? initialRecipe.steps.join('\n')
+      : 'Mezcla todos los ingredientes de la base hasta disolver.\nVierte en el vaso Deluxe sin pasar de MAX FILL y congela plano 24 horas.\nProcesa en el programa seleccionado y haz 1 Re-spin si es necesario.'
+  );
+
+  const [calories, setCalories] = useState(initialRecipe?.macros.calories ?? 0);
+  const [protein, setProtein] = useState(initialRecipe?.macros.protein ?? 0);
+  const [carbs, setCarbs] = useState(initialRecipe?.macros.carbs ?? 0);
+  const [fat, setFat] = useState(initialRecipe?.macros.fat ?? 0);
+  const [sugar, setSugar] = useState(initialRecipe?.macros.sugar ?? 0);
+  const [estimating, setEstimating] = useState(false);
+
+  const addIngredient = () => {
+    setIngredients((prev) => [
+      ...prev,
+      { id: `ing-${Date.now()}-${prev.length}`, amount: '', unit: 'g', item: '', group: 'base' },
+    ]);
+  };
+
+  const updateIngredient = (id: string, field: keyof Ingredient, value: string) => {
+    setIngredients((prev) => prev.map((ing) => (ing.id === id ? { ...ing, [field]: value } : ing)));
+  };
+
+  const removeIngredient = (id: string) => {
+    setIngredients((prev) => prev.filter((ing) => ing.id !== id));
+  };
+
+  const toggleTag = (tag: string) => {
+    setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  };
+
+  const handlePhotoUpload = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleEstimateWithAI = async () => {
+    const lines = ingredients
+      .filter((i) => i.item.trim())
+      .map((i) => `${i.amount} ${i.unit} ${i.item}`)
+      .join('\n');
+    if (!lines) return;
+    setEstimating(true);
+    try {
+      const result = await onEstimateMacros(lines, servings);
+      if (result) {
+        setCalories(result.calories);
+        setProtein(result.protein);
+        setCarbs(result.carbs);
+        setFat(result.fat);
+        setSugar(result.sugar);
+      }
+    } finally {
+      setEstimating(false);
+    }
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    const now = new Date().toISOString();
+    const cleanedIngredients = ingredients.filter((i) => i.item.trim());
+    const cleanedSteps = stepsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const recipe: Recipe = {
+      id: initialRecipe?.id || `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: title.trim(),
+      subtitle: subtitle.trim(),
+      program,
+      spinMode,
+      freezeHours: Number(freezeHours) || 24,
+      respinCount: Math.max(0, Number(respinCount) || 0),
+      servings: Math.max(1, Number(servings) || 2),
+      ingredients: cleanedIngredients,
+      steps: cleanedSteps,
+      macros: {
+        calories: Number(calories) || 0,
+        protein: Number(protein) || 0,
+        carbs: Number(carbs) || 0,
+        fat: Number(fat) || 0,
+        sugar: Number(sugar) || 0,
+      },
+      tags,
+      rating: initialRecipe?.rating || 0,
+      isFavorite: initialRecipe?.isFavorite || false,
+      notes: notes.trim() || undefined,
+      imageUrl,
+      source: initialRecipe?.source || 'user',
+      createdAt: initialRecipe?.createdAt || now,
+      updatedAt: now,
+    };
+
+    onSave(recipe);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Editor de receta">
+      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.35rem', margin: 0 }}>
+            {initialRecipe ? 'Editar Receta' : 'Nueva Receta Deluxe 24 oz'}
+          </h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Cerrar">
+            <X size={18} />
+          </button>
+        </div>
+
+        <form className="modal-body" onSubmit={handleSubmit}>
+          <div className="form-grid">
+            <div className="form-grid form-grid-2">
+              <div className="field">
+                <label className="field-label" htmlFor="rec-title">
+                  Nombre de la receta *
+                </label>
+                <input
+                  id="rec-title"
+                  className="input"
+                  required
+                  placeholder="Ej. Helado de Vainilla y Dulce de Leche"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="rec-program">
+                  Programa Ninja Creami Deluxe
+                </label>
+                <select
+                  id="rec-program"
+                  className="select"
+                  value={program}
+                  onChange={(e) => setProgram(e.target.value as DeluxeProgram)}
+                >
+                  {DELUXE_PROGRAMS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="rec-sub">
+                Descripción corta
+              </label>
+              <input
+                id="rec-sub"
+                className="input"
+                placeholder="Ej. Súper cremoso, sin azúcar añadida, listo con 1 re-spin"
+                value={subtitle}
+                onChange={(e) => setSubtitle(e.target.value)}
+              />
+            </div>
+
+            <div className="form-grid form-grid-3">
+              <div className="field">
+                <label className="field-label" htmlFor="rec-mode">
+                  Zona de giro
+                </label>
+                <select
+                  id="rec-mode"
+                  className="select"
+                  value={spinMode}
+                  onChange={(e) => setSpinMode(e.target.value as SpinMode)}
+                >
+                  <option value="Full">Full (Todo el vaso)</option>
+                  <option value="Top">Top (Mitad superior)</option>
+                  <option value="Bottom">Bottom (Mitad inferior)</option>
+                </select>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="rec-respin">
+                  Re-spins recomendados
+                </label>
+                <input
+                  id="rec-respin"
+                  type="number"
+                  min={0}
+                  max={5}
+                  className="input"
+                  value={respinCount}
+                  onChange={(e) => setRespinCount(Number(e.target.value))}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="rec-servings">
+                  Porciones por vaso
+                </label>
+                <input
+                  id="rec-servings"
+                  type="number"
+                  min={1}
+                  max={8}
+                  className="input"
+                  value={servings}
+                  onChange={(e) => setServings(Number(e.target.value))}
+                />
+              </div>
+            </div>
+
+            {/* Image selector */}
+            <div className="field">
+              <span className="field-label">Foto de portada</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                {PRESET_IMAGES.map((img) => (
+                  <button
+                    key={img.url}
+                    type="button"
+                    onClick={() => setImageUrl(img.url)}
+                    style={{
+                      padding: 2,
+                      borderRadius: 10,
+                      border: imageUrl === img.url ? '2px solid var(--accent-terracotta)' : '2px solid transparent',
+                      background: 'none',
+                    }}
+                    title={img.label}
+                  >
+                    <img
+                      src={img.url}
+                      alt={img.label}
+                      style={{ width: 52, height: 40, objectFit: 'cover', borderRadius: 7 }}
+                    />
+                  </button>
+                ))}
+                <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                  <Upload size={14} /> Subir foto
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handlePhotoUpload(f);
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Ingredients */}
+            <div className="field">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span className="field-label">Ingredientes</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={addIngredient}>
+                  <Plus size={14} /> Añadir ingrediente
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {ingredients.map((ing) => (
+                  <div
+                    key={ing.id}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '76px 76px 1fr 98px 34px',
+                      gap: 6,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <input
+                      className="input"
+                      placeholder="Cant."
+                      value={ing.amount}
+                      onChange={(e) => updateIngredient(ing.id, 'amount', e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="ml / g"
+                      value={ing.unit}
+                      onChange={(e) => updateIngredient(ing.id, 'unit', e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="Ingrediente"
+                      value={ing.item}
+                      onChange={(e) => updateIngredient(ing.id, 'item', e.target.value)}
+                    />
+                    <select
+                      className="select"
+                      value={ing.group}
+                      onChange={(e) => updateIngredient(ing.id, 'group', e.target.value)}
+                    >
+                      <option value="base">Base</option>
+                      <option value="mix-in">Mix-In</option>
+                      <option value="respin">Re-spin</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: 6 }}
+                      onClick={() => removeIngredient(ing.id)}
+                      aria-label="Eliminar ingrediente"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Steps */}
+            <div className="field">
+              <label className="field-label" htmlFor="rec-steps">
+                Pasos (un paso por línea)
+              </label>
+              <textarea
+                id="rec-steps"
+                className="textarea"
+                rows={4}
+                value={stepsText}
+                onChange={(e) => setStepsText(e.target.value)}
+              />
+            </div>
+
+            {/* Macros with AI helper */}
+            <div className="macro-panel" style={{ marginTop: 0 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  marginBottom: 12,
+                }}
+              >
+                <span className="field-label" style={{ margin: 0 }}>
+                  Macros aproximados (todo el vaso de 24 oz)
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={handleEstimateWithAI}
+                  disabled={estimating}
+                >
+                  <Sparkles size={14} className={estimating ? 'spin' : ''} />
+                  {estimating ? 'Calculando...' : 'Estimar con Gemini IA'}
+                </button>
+              </div>
+              <div className="macro-grid">
+                <div className="field">
+                  <label className="macro-lbl" htmlFor="m-cal">Kcal</label>
+                  <input id="m-cal" type="number" className="input" value={calories} onChange={(e) => setCalories(Number(e.target.value))} />
+                </div>
+                <div className="field">
+                  <label className="macro-lbl" htmlFor="m-pro">Proteína (g)</label>
+                  <input id="m-pro" type="number" className="input" value={protein} onChange={(e) => setProtein(Number(e.target.value))} />
+                </div>
+                <div className="field">
+                  <label className="macro-lbl" htmlFor="m-car">Carbos (g)</label>
+                  <input id="m-car" type="number" className="input" value={carbs} onChange={(e) => setCarbs(Number(e.target.value))} />
+                </div>
+                <div className="field">
+                  <label className="macro-lbl" htmlFor="m-fat">Grasas (g)</label>
+                  <input id="m-fat" type="number" className="input" value={fat} onChange={(e) => setFat(Number(e.target.value))} />
+                </div>
+                <div className="field">
+                  <label className="macro-lbl" htmlFor="m-sug">Azúcar (g)</label>
+                  <input id="m-sug" type="number" className="input" value={sugar} onChange={(e) => setSugar(Number(e.target.value))} />
+                </div>
+              </div>
+            </div>
+
+            {/* Tags */}
+            <div className="field">
+              <span className="field-label">Etiquetas</span>
+              <div className="tag-row">
+                {DIETARY_TAGS.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={`chip ${tags.includes(t) ? 'active' : ''}`}
+                    onClick={() => toggleTag(t)}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="form-grid form-grid-2">
+              <div className="field">
+                <label className="field-label" htmlFor="rec-freeze">
+                  Horas de congelación
+                </label>
+                <input
+                  id="rec-freeze"
+                  type="number"
+                  min={12}
+                  max={48}
+                  className="input"
+                  value={freezeHours}
+                  onChange={(e) => setFreezeHours(Number(e.target.value))}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="rec-notes">
+                  Notas personales
+                </label>
+                <input
+                  id="rec-notes"
+                  className="input"
+                  placeholder="Ej. Quedó perfecto con leche de almendra"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 10 }}>
+              <button type="button" className="btn btn-secondary" onClick={onClose}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn-primary">
+                {initialRecipe ? 'Guardar cambios' : 'Guardar en mi Recetario'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

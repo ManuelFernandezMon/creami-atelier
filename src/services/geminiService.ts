@@ -1,0 +1,316 @@
+import type {
+  DeluxeProgram,
+  MacroEstimateResult,
+  Recipe,
+  TextureDiagnosis,
+} from '../types/recipe';
+import { DELUXE_PROGRAMS, PRESET_IMAGES } from '../types/recipe';
+
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+async function callGeminiJSON<T>(
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  userPrompt: string
+): Promise<T> {
+  if (!apiKey.trim()) {
+    throw new Error('NO_API_KEY');
+  }
+
+  const modelsToTry = Array.from(new Set([model || 'gemini-2.5-flash', 'gemini-2.0-flash']));
+  let lastError = 'Error desconocido al conectar con Google Gemini.';
+
+  for (const currentModel of modelsToTry) {
+    const endpoint = `${GEMINI_BASE}/${currentModel}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemInstruction }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature: 0.7,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      const msg = errBody?.error?.message || `HTTP ${response.status}`;
+      lastError = msg;
+      // If model not found or overloaded, try fallback model
+      if (response.status === 404 || response.status === 503) {
+        continue;
+      }
+      throw new Error(msg);
+    }
+
+    const data = await response.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+      throw new Error('Gemini devolvió una respuesta vacía.');
+    }
+
+    try {
+      const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+      return JSON.parse(cleaned) as T;
+    } catch {
+      throw new Error('No se pudo interpretar el JSON devuelto por Gemini. Intenta de nuevo.');
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+const RECIPE_JSON_SCHEMA_NOTE = `
+Responde ÚNICAMENTE con un objeto JSON válido (sin markdown extra) con exactamente esta estructura:
+{
+  "title": "Nombre atractivo en español",
+  "subtitle": "Descripción breve de 1 línea",
+  "program": "Uno de: ${DELUXE_PROGRAMS.join(', ')}",
+  "spinMode": "Full | Top | Bottom",
+  "freezeHours": 24,
+  "respinCount": 1,
+  "respinLiquid": "Opcional, ej: 2 cdas de leche fría",
+  "servings": 2,
+  "ingredients": [
+    { "amount": "450", "unit": "ml", "item": "Ingrediente", "group": "base | mix-in | respin" }
+  ],
+  "steps": ["Paso 1...", "Paso 2..."],
+  "macros": { "calories": 380, "protein": 35, "carbs": 30, "fat": 9, "sugar": 12 },
+  "tags": ["Alto en Proteína", "Sin Azúcar"],
+  "notes": "Consejo de experto específico para Ninja Creami Deluxe 24 oz"
+}
+Reglas críticas de Ninja Creami Deluxe (NC501):
+- El vaso Deluxe tiene capacidad de 24 oz (710 ml) hasta MAX FILL. Escala todos los ingredientes para ~600-680 ml de mezcla líquida total.
+- Para programas bebibles (Creamiccino, Slushi, Frozen Drink), indica llenar solo hasta DRINKABLE FREEZE FILL antes de congelar y añadir líquido extra hasta DRINKABLE POUR-IN antes de procesar.
+- Incluye estabilizantes naturales (goma xantana 1/4 cdta, pudín sin azúcar, queso crema, leche en polvo o goma guar) en recetas bajas en grasa/azúcar para evitar cristales de hielo.
+- Los macros deben ser el TOTAL aproximado del vaso completo de 24 oz.
+`;
+
+function pickPresetImage(title: string, program: DeluxeProgram): string {
+  const lower = title.toLowerCase();
+  if (lower.includes('café') || lower.includes('espresso') || lower.includes('tiramis') || program === 'Creamiccino') {
+    return PRESET_IMAGES[4].url;
+  }
+  if (lower.includes('chocolate') || lower.includes('cacao') || lower.includes('oreo') || lower.includes('brownie')) {
+    return PRESET_IMAGES[2].url;
+  }
+  if (lower.includes('pistacho') || lower.includes('matcha') || lower.includes('menta') || program === 'Gelato') {
+    return PRESET_IMAGES[0].url;
+  }
+  if (lower.includes('mango') || lower.includes('piña') || lower.includes('lim') || lower.includes('maracuy') || program === 'Sorbet' || program === 'Slushi') {
+    return PRESET_IMAGES[1].url;
+  }
+  return PRESET_IMAGES[3].url;
+}
+
+function normalizeGeneratedRecipe(raw: Record<string, unknown>): Recipe {
+  const now = new Date().toISOString();
+  const program = DELUXE_PROGRAMS.includes(raw.program as DeluxeProgram)
+    ? (raw.program as DeluxeProgram)
+    : 'Lite Ice Cream';
+  const title = String(raw.title || 'Receta Ninja Creami Deluxe');
+  const rawIngredients = Array.isArray(raw.ingredients) ? raw.ingredients : [];
+
+  return {
+    id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    title,
+    subtitle: String(raw.subtitle || 'Creada con Chef IA para vaso Deluxe 24 oz'),
+    program,
+    spinMode: raw.spinMode === 'Top' || raw.spinMode === 'Bottom' ? raw.spinMode : 'Full',
+    freezeHours: Number(raw.freezeHours) || 24,
+    respinCount: Number(raw.respinCount) >= 0 ? Number(raw.respinCount) : 1,
+    respinLiquid: raw.respinLiquid ? String(raw.respinLiquid) : undefined,
+    servings: Math.max(1, Number(raw.servings) || 2),
+    ingredients: rawIngredients.map((ing: Record<string, unknown>, idx: number) => ({
+      id: `ing-${idx}-${Date.now()}`,
+      amount: String(ing.amount || ''),
+      unit: String(ing.unit || ''),
+      item: String(ing.item || ''),
+      group: ing.group === 'mix-in' || ing.group === 'respin' ? ing.group : 'base',
+    })),
+    steps: Array.isArray(raw.steps) ? raw.steps.map(String) : [],
+    macros: {
+      calories: Math.round(Number((raw.macros as Record<string, unknown>)?.calories) || 0),
+      protein: Math.round(Number((raw.macros as Record<string, unknown>)?.protein) || 0),
+      carbs: Math.round(Number((raw.macros as Record<string, unknown>)?.carbs) || 0),
+      fat: Math.round(Number((raw.macros as Record<string, unknown>)?.fat) || 0),
+      sugar: Math.round(Number((raw.macros as Record<string, unknown>)?.sugar) || 0),
+    },
+    tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
+    rating: 0,
+    isFavorite: false,
+    notes: raw.notes ? String(raw.notes) : undefined,
+    imageUrl: pickPresetImage(title, program),
+    source: 'ai',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export interface GenerateRecipeOptions {
+  prompt: string;
+  program?: DeluxeProgram | 'Auto';
+  dietaryGoals: string[];
+  maxCalories?: string;
+  minProtein?: string;
+}
+
+export async function generateDeluxeRecipe(
+  apiKey: string,
+  model: string,
+  options: GenerateRecipeOptions
+): Promise<Recipe> {
+  const system = `Eres un maestro heladero y experto en ciencia de alimentos especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso. ${RECIPE_JSON_SCHEMA_NOTE}`;
+  const userPrompt = [
+    `Solicitud del usuario: ${options.prompt}`,
+    options.program && options.program !== 'Auto' ? `Programa preferido: ${options.program}` : 'Elige el mejor programa Deluxe.',
+    options.dietaryGoals.length > 0 ? `Objetivos/Preferencias: ${options.dietaryGoals.join(', ')}` : '',
+    options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
+    options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
+  return normalizeGeneratedRecipe(raw);
+}
+
+export async function adaptRecipeToDeluxe(
+  apiKey: string,
+  model: string,
+  rawRecipeText: string
+): Promise<Recipe> {
+  const system = `Eres un experto en adaptar recetas tradicionales de helado o recetas de Ninja Creami estándar (16 oz) a la Ninja Creami Deluxe (24 oz / 710 ml). Mantienes el sabor original, escalas las cantidades exactamente para el vaso de 24 oz (1.5x si venía de 16 oz), eliges el programa Deluxe correcto y ajustas los estabilizantes/azúcares para que la textura sea perfecta. ${RECIPE_JSON_SCHEMA_NOTE}`;
+  const userPrompt = `Adapta la siguiente receta a un vaso Ninja Creami Deluxe de 24 oz (710 ml) y explica en "notes" qué ajustes hiciste:\n\n${rawRecipeText}`;
+
+  const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
+  return normalizeGeneratedRecipe(raw);
+}
+
+export async function diagnoseTexture(
+  apiKey: string,
+  model: string,
+  symptom: string,
+  details: string
+): Promise<TextureDiagnosis> {
+  const system = `Eres un técnico experto en ciencia de helados para la Ninja Creami Deluxe. Responde ÚNICAMENTE en JSON válido en español con esta estructura:
+{
+  "cause": "Explicación clara de por qué ocurrió esto en términos sencillos de agua, grasa, azúcar o temperatura",
+  "immediateFix": ["Paso 1 para salvar el vaso AHORA MISMO", "Paso 2..."],
+  "nextBatchTips": ["Ajuste 1 para la próxima vez que congeles esta receta", "Ajuste 2..."],
+  "recommendedProgram": "Lite Ice Cream | Ice Cream | Gelato | Sorbet | Frozen Yogurt | Creamiccino | Slushi"
+}`;
+
+  const userPrompt = `Síntoma principal: ${symptom}\nDetalles de la receta o lo que pasó: ${details || 'Sin detalles adicionales.'}`;
+  return callGeminiJSON<TextureDiagnosis>(apiKey, model, system, userPrompt);
+}
+
+export async function calculateMacros(
+  apiKey: string,
+  model: string,
+  ingredientsText: string,
+  servings: number
+): Promise<MacroEstimateResult> {
+  const system = `Eres un nutricionista deportivo experto en recetas de Ninja Creami Deluxe. Calcula las calorías y macronutrientes aproximados de la lista de ingredientes dada (usando promedios estándar USDA). Responde ÚNICAMENTE en JSON válido en español:
+{
+  "totalPint": { "calories": 420, "protein": 36, "carbs": 38, "fat": 12, "sugar": 18 },
+  "perServing": { "calories": 210, "protein": 18, "carbs": 19, "fat": 6, "sugar": 9 },
+  "servings": ${servings},
+  "healthierSwap": "Un cambio concreto para mejorar el perfil nutricional sin perder cremosidad",
+  "notes": "Breve aclaración sobre las suposiciones hechas"
+}`;
+
+  const userPrompt = `Ingredientes para un vaso Ninja Creami Deluxe (dividido en ${servings} porciones):\n${ingredientsText}`;
+  return callGeminiJSON<MacroEstimateResult>(apiKey, model, system, userPrompt);
+}
+
+export async function testGeminiConnection(apiKey: string, model: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const res = await callGeminiJSON<{ status: string }>(
+      apiKey,
+      model,
+      'Responde únicamente con JSON: {"status": "ok"}',
+      'Confirma conexión.'
+    );
+    return { ok: res.status === 'ok', message: `Conexión exitosa con ${model}.` };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : 'Error de conexión.' };
+  }
+}
+
+/* Offline Demo Helpers so users can try the AI UX before adding their free key */
+export function getDemoRecipe(prompt: string): Recipe {
+  const now = new Date().toISOString();
+  return {
+    id: `demo-${Date.now()}`,
+    title: prompt.toLowerCase().includes('matcha') ? 'Matcha Latte Proteico (Demo)' : 'Vainilla Cookies & Cream Proteico (Demo)',
+    subtitle: 'Ejemplo generado en modo demostración — añade tu clave gratuita de Gemini para recetas ilimitadas',
+    program: 'Lite Ice Cream',
+    spinMode: 'Full',
+    freezeHours: 24,
+    respinCount: 1,
+    respinLiquid: '2 cdas de leche fría',
+    servings: 2,
+    ingredients: [
+      { id: 'd1', amount: '460', unit: 'ml', item: 'Leche semidescremada o de almendra sin azúcar', group: 'base' },
+      { id: 'd2', amount: '35', unit: 'g', item: 'Proteína de vainilla (whey o mezcla)', group: 'base' },
+      { id: 'd3', amount: '1/4', unit: 'cdta', item: 'Goma xantana (evita cristales de hielo)', group: 'base' },
+      { id: 'd4', amount: '1', unit: 'cdta', item: 'Extracto puro de vainilla', group: 'base' },
+      { id: 'd5', amount: '3', unit: 'unidades', item: 'Galletas de chocolate tipo Oreo troceadas', group: 'mix-in' },
+    ],
+    steps: [
+      'Licúa la leche, proteína, goma xantana y vainilla durante 20 segundos.',
+      'Vierte en el vaso Ninja Creami Deluxe (24 oz) sin pasar de MAX FILL y congela plano 24 horas.',
+      'Procesa en modo FULL -> LITE ICE CREAM.',
+      'Añade 2 cucharadas de leche en el centro y pulsa RE-SPIN una vez.',
+      'Agrega las galletas troceadas y corre el ciclo MIX-IN.',
+    ],
+    macros: { calories: 385, protein: 36, carbs: 34, fat: 11, sugar: 14 },
+    tags: ['Alto en Proteína', 'Bajo en Calorías'],
+    rating: 0,
+    isFavorite: false,
+    notes: 'Modo Demo activo. Configura tu clave gratuita de Google AI Studio en Ajustes para generar recetas personalizadas reales con Gemini.',
+    imageUrl: '/images/strawberry-cheesecake.jpg',
+    source: 'ai',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function getDemoDiagnosis(symptom: string): TextureDiagnosis {
+  return {
+    cause: `El síntoma "${symptom}" suele ocurrir en la Ninja Creami Deluxe cuando la base tiene demasiada agua libre y poca grasa o azúcar (muy común en recetas fitness o con proteína) o cuando el congelador está por debajo de -20 °C.`,
+    immediateFix: [
+      'Haz un hueco en el centro del vaso hasta la mitad con una cuchara.',
+      'Agrega 1 a 2 cucharadas de leche fría (o bebida vegetal) dentro del hueco.',
+      'Ejecuta 1 ciclo de RE-SPIN. Si aún se ve seco, repite con 1 cucharada adicional.',
+    ],
+    nextBatchTips: [
+      'Añade 1/4 de cucharadita de goma xantana o 1 cucharada de pudín instantáneo sin azúcar a tu base.',
+      'Usa alulosa en lugar de solo eritritol: la alulosa baja el punto de congelación como el azúcar real.',
+      'Deja el vaso 5–10 minutos sobre la encimera antes del primer giro si tu congelador es muy frío.',
+    ],
+    recommendedProgram: 'Lite Ice Cream',
+  };
+}
+
+export function getDemoMacros(servings: number): MacroEstimateResult {
+  const total = { calories: 390, protein: 34, carbs: 36, fat: 11, sugar: 14 };
+  return {
+    totalPint: total,
+    perServing: {
+      calories: Math.round(total.calories / servings),
+      protein: Math.round(total.protein / servings),
+      carbs: Math.round(total.carbs / servings),
+      fat: Math.round(total.fat / servings),
+      sugar: Math.round(total.sugar / servings),
+    },
+    servings,
+    healthierSwap: 'Sustituye la mitad de la leche entera por leche ultrafiltrada descremada para sumar +12 g de proteína y ahorrar 90 kcal.',
+    notes: 'Estimación de demostración. Añade tu clave gratuita de Google Gemini en Ajustes para calcular los macros exactos de tus ingredientes.',
+  };
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Creami Atelier</string>
+    <string name="title_activity_main">Creami Atelier</string>
+    <string name="package_name">com.creamiatelier.deluxe</string>
+    <string name="custom_url_scheme">com.creamiatelier.deluxe</string>
+</resources>

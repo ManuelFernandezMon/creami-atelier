@@ -1,0 +1,654 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Cloud,
+  CloudOff,
+  Compass,
+  Heart,
+  Plus,
+  Search,
+  Settings,
+  Sparkles,
+  Star,
+} from 'lucide-react';
+import type { AppSettings, DeluxeProgram, Recipe } from './types/recipe';
+import { DELUXE_PROGRAMS } from './types/recipe';
+import { DISCOVERY_IDEAS } from './data/starterRecipes';
+import {
+  deleteRecipeFromCloud,
+  isCloudConfigured,
+  loadLocalRecipes,
+  loadSettings,
+  pushRecipeToCloud,
+  saveLocalRecipes,
+  saveSettings,
+  syncAllWithCloud,
+} from './services/storageService';
+import { calculateMacros, getDemoMacros } from './services/geminiService';
+import { RecipeDetailModal } from './components/RecipeDetailModal';
+import { RecipeEditorModal } from './components/RecipeEditorModal';
+import { AIStudioView } from './components/AIStudioView';
+import { SettingsView } from './components/SettingsView';
+
+type ActiveTab = 'library' | 'explore' | 'ai' | 'settings';
+type SortOption = 'recent' | 'rating' | 'protein' | 'calories';
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('library');
+  const [recipes, setRecipes] = useState<Recipe[]>(() => loadLocalRecipes());
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+
+  // Library filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedProgram, setSelectedProgram] = useState<DeluxeProgram | 'Todos'>('Todos');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [onlyHighProtein, setOnlyHighProtein] = useState(false);
+  const [sortBy, setSortBy] = useState<SortOption>('recent');
+
+  // Modals & AI handoff
+  const [viewingRecipeId, setViewingRecipeId] = useState<string | null>(null);
+  const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [aiInitialPrompt, setAiInitialPrompt] = useState<string | undefined>(undefined);
+
+  // Sync & async status
+  const [syncState, setSyncState] = useState<'local' | 'syncing' | 'synced' | 'error'>(() =>
+    isCloudConfigured(loadSettings()) ? 'synced' : 'local'
+  );
+  const [isCalculatingMacros, setIsCalculatingMacros] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2800);
+  };
+
+  // Persist locally whenever recipes change
+  useEffect(() => {
+    saveLocalRecipes(recipes);
+  }, [recipes]);
+
+  // Auto-sync on mount if Supabase is configured
+  useEffect(() => {
+    if (isCloudConfigured(settings) && settings.autoSync) {
+      handleSyncNow(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSyncNow = async (silent = false) => {
+    if (!isCloudConfigured(settings)) return;
+    setSyncState('syncing');
+    try {
+      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings);
+      setRecipes(merged);
+      setSyncState('synced');
+      if (!silent) {
+        showToast(`Sincronizado con Supabase (${pushed} subidas, ${pulled} descargadas)`);
+      }
+    } catch (err) {
+      setSyncState('error');
+      if (!silent) {
+        showToast(err instanceof Error ? `Error de nube: ${err.message}` : 'Error al sincronizar.');
+      }
+    }
+  };
+
+  const handleSaveSettings = (next: AppSettings) => {
+    setSettings(next);
+    saveSettings(next);
+    setSyncState(isCloudConfigured(next) ? 'synced' : 'local');
+  };
+
+  const syncSingleRecipe = async (recipe: Recipe) => {
+    if (isCloudConfigured(settings) && settings.autoSync) {
+      setSyncState('syncing');
+      try {
+        await pushRecipeToCloud(recipe, settings);
+        setSyncState('synced');
+      } catch {
+        setSyncState('error');
+      }
+    }
+  };
+
+  const handleSaveRecipe = (recipe: Recipe) => {
+    setRecipes((prev) => {
+      const exists = prev.some((r) => r.id === recipe.id);
+      return exists ? prev.map((r) => (r.id === recipe.id ? recipe : r)) : [recipe, ...prev];
+    });
+    setIsEditorOpen(false);
+    setEditingRecipe(null);
+    showToast(`"${recipe.title}" guardada en tu recetario`);
+    syncSingleRecipe(recipe);
+  };
+
+  const handleDeleteRecipe = async (id: string) => {
+    setRecipes((prev) => prev.filter((r) => r.id !== id));
+    setViewingRecipeId(null);
+    showToast('Receta eliminada');
+    if (isCloudConfigured(settings) && settings.autoSync) {
+      try {
+        await deleteRecipeFromCloud(id, settings);
+      } catch {
+        setSyncState('error');
+      }
+    }
+  };
+
+  const handleToggleFavorite = (id: string) => {
+    let updated: Recipe | undefined;
+    setRecipes((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        updated = { ...r, isFavorite: !r.isFavorite, updatedAt: new Date().toISOString() };
+        return updated;
+      })
+    );
+    if (updated) syncSingleRecipe(updated);
+  };
+
+  const handleRateRecipe = (id: string, rating: number) => {
+    let updated: Recipe | undefined;
+    setRecipes((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        updated = { ...r, rating, updatedAt: new Date().toISOString() };
+        return updated;
+      })
+    );
+    if (updated) syncSingleRecipe(updated);
+  };
+
+  const handleEstimateMacrosForEditor = async (ingredientsText: string, servings: number) => {
+    try {
+      const res = settings.geminiApiKey.trim()
+        ? await calculateMacros(settings.geminiApiKey, settings.geminiModel, ingredientsText, servings)
+        : getDemoMacros(servings);
+      showToast(settings.geminiApiKey.trim() ? 'Macros estimados con Gemini IA' : 'Macros estimados (modo demo)');
+      return res.totalPint;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error al estimar macros');
+      return null;
+    }
+  };
+
+  const handleRecalculateMacros = async (recipe: Recipe) => {
+    const lines = recipe.ingredients.map((i) => `${i.amount} ${i.unit} ${i.item}`).join('\n');
+    setIsCalculatingMacros(true);
+    try {
+      const res = settings.geminiApiKey.trim()
+        ? await calculateMacros(settings.geminiApiKey, settings.geminiModel, lines, recipe.servings)
+        : getDemoMacros(recipe.servings);
+      const updated: Recipe = {
+        ...recipe,
+        macros: res.totalPint,
+        updatedAt: new Date().toISOString(),
+      };
+      setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      showToast(settings.geminiApiKey.trim() ? 'Macros actualizados con Gemini IA' : 'Macros actualizados (modo demo)');
+      syncSingleRecipe(updated);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error al recalcular macros');
+    } finally {
+      setIsCalculatingMacros(false);
+    }
+  };
+
+  const handleImportRecipes = (imported: Recipe[]) => {
+    setRecipes((prev) => {
+      const byId = new Map(prev.map((r) => [r.id, r]));
+      for (const rec of imported) {
+        if (rec && rec.id && rec.title) {
+          byId.set(rec.id, rec);
+        }
+      }
+      return Array.from(byId.values());
+    });
+    showToast(`${imported.length} recetas importadas`);
+  };
+
+  const filteredRecipes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return recipes
+      .filter((r) => {
+        if (selectedProgram !== 'Todos' && r.program !== selectedProgram) return false;
+        if (onlyFavorites && !r.isFavorite) return false;
+        if (onlyHighProtein && r.macros.protein < 25 && !r.tags.includes('Alto en Proteína')) return false;
+        if (!q) return true;
+        const inTitle = r.title.toLowerCase().includes(q) || r.subtitle.toLowerCase().includes(q);
+        const inTags = r.tags.some((t) => t.toLowerCase().includes(q));
+        const inIngredients = r.ingredients.some((i) => i.item.toLowerCase().includes(q));
+        return inTitle || inTags || inIngredients || r.program.toLowerCase().includes(q);
+      })
+      .sort((a, b) => {
+        if (sortBy === 'rating') return b.rating - a.rating;
+        if (sortBy === 'protein') return b.macros.protein - a.macros.protein;
+        if (sortBy === 'calories') return a.macros.calories - b.macros.calories;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
+  }, [recipes, searchQuery, selectedProgram, onlyFavorites, onlyHighProtein, sortBy]);
+
+  const viewingRecipe = useMemo(
+    () => recipes.find((r) => r.id === viewingRecipeId) || null,
+    [recipes, viewingRecipeId]
+  );
+
+  const launchIdeaInAI = (ideaPrompt: string) => {
+    setAiInitialPrompt(ideaPrompt);
+    setActiveTab('ai');
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <button type="button" className="brand" onClick={() => setActiveTab('library')}>
+            <img src="/icons/icon-192.png" alt="Creami Atelier" className="brand-mark" />
+            <div>
+              <div className="brand-name">Creami Atelier</div>
+              <div className="brand-sub">Ninja Creami Deluxe · 24 oz</div>
+            </div>
+          </button>
+
+          <nav className="desktop-nav" aria-label="Navegación principal">
+            <button
+              type="button"
+              id="nav-library"
+              className={`nav-tab ${activeTab === 'library' ? 'active' : ''}`}
+              onClick={() => setActiveTab('library')}
+            >
+              <BookOpen size={16} /> Recetario
+            </button>
+            <button
+              type="button"
+              id="nav-explore"
+              className={`nav-tab ${activeTab === 'explore' ? 'active' : ''}`}
+              onClick={() => setActiveTab('explore')}
+            >
+              <Compass size={16} /> Explorar
+            </button>
+            <button
+              type="button"
+              id="nav-ai"
+              className={`nav-tab ${activeTab === 'ai' ? 'active' : ''}`}
+              onClick={() => setActiveTab('ai')}
+            >
+              <Sparkles size={16} /> Chef IA
+            </button>
+            <button
+              type="button"
+              id="nav-settings"
+              className={`nav-tab ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => setActiveTab('settings')}
+            >
+              <Settings size={16} /> Ajustes
+            </button>
+          </nav>
+
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className={`sync-indicator ${syncState === 'synced' ? 'synced' : syncState === 'error' ? 'error' : ''}`}
+              onClick={() => (isCloudConfigured(settings) ? handleSyncNow(false) : setActiveTab('settings'))}
+              title={isCloudConfigured(settings) ? 'Sincronizar con Supabase' : 'Configurar nube gratuita'}
+            >
+              {isCloudConfigured(settings) ? <Cloud size={14} /> : <CloudOff size={14} />}
+              <span>
+                {syncState === 'syncing'
+                  ? 'Sincronizando...'
+                  : syncState === 'synced'
+                  ? 'Nube activa'
+                  : syncState === 'error'
+                  ? 'Error nube'
+                  : 'Local'}
+              </span>
+            </button>
+            <button
+              type="button"
+              id="btn-new-recipe"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setEditingRecipe(null);
+                setIsEditorOpen(true);
+              }}
+            >
+              <Plus size={16} /> Nueva
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="main-content">
+        {/* VIEW 1: MY RECIPE LIBRARY */}
+        {activeTab === 'library' && (
+          <section aria-label="Mi Recetario Ninja Creami Deluxe">
+            <div className="page-header">
+              <div>
+                <h1 className="page-title">Tu Recetario Deluxe</h1>
+                <p className="page-lead">
+                  {recipes.length} {recipes.length === 1 ? 'receta guardada' : 'recetas guardadas'} para vasos de 24 oz (710 ml). Busca por sabor, ingrediente o programa.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => setActiveTab('ai')}
+              >
+                <Sparkles size={16} /> Crear con Chef IA
+              </button>
+            </div>
+
+            <div className="toolbar">
+              <div className="toolbar-row">
+                <div className="search-box">
+                  <Search size={17} />
+                  <input
+                    id="recipe-search"
+                    type="search"
+                    className="search-input"
+                    placeholder="Buscar por sabor, ingrediente (ej. pistacho, proteína, mango)..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                </div>
+
+                <select
+                  aria-label="Ordenar recetas"
+                  className="select-pill"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                >
+                  <option value="recent">Más recientes</option>
+                  <option value="rating">Mejor valoradas</option>
+                  <option value="protein">Más proteína</option>
+                  <option value="calories">Menos calorías</option>
+                </select>
+              </div>
+
+              <div className="chips-scroll" role="group" aria-label="Filtros por programa y estilo">
+                <button
+                  type="button"
+                  className={`chip ${selectedProgram === 'Todos' && !onlyFavorites && !onlyHighProtein ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedProgram('Todos');
+                    setOnlyFavorites(false);
+                    setOnlyHighProtein(false);
+                  }}
+                >
+                  Todos ({recipes.length})
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${onlyFavorites ? 'active' : ''}`}
+                  onClick={() => setOnlyFavorites((v) => !v)}
+                >
+                  <Heart size={13} /> Favoritos
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${onlyHighProtein ? 'active' : ''}`}
+                  onClick={() => setOnlyHighProtein((v) => !v)}
+                >
+                  +25g Proteína
+                </button>
+                {DELUXE_PROGRAMS.slice(0, 7).map((prog) => (
+                  <button
+                    key={prog}
+                    type="button"
+                    className={`chip ${selectedProgram === prog ? 'active' : ''}`}
+                    onClick={() => setSelectedProgram((curr) => (curr === prog ? 'Todos' : prog))}
+                  >
+                    {prog}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredRecipes.length === 0 ? (
+              <div className="empty-state">
+                <p style={{ fontFamily: 'var(--font-display)', fontSize: '1.25rem', margin: '0 0 8px', color: 'var(--ink-primary)' }}>
+                  No encontramos recetas con ese filtro
+                </p>
+                <p style={{ margin: '0 0 18px', fontSize: '0.9rem' }}>
+                  Prueba limpiando la búsqueda o pídele a Google Gemini que invente una nueva para tu Ninja Creami Deluxe.
+                </p>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedProgram('Todos');
+                      setOnlyFavorites(false);
+                      setOnlyHighProtein(false);
+                    }}
+                  >
+                    Limpiar filtros
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    onClick={() => launchIdeaInAI(searchQuery ? `Crea una receta Deluxe 24 oz de ${searchQuery}` : '')}
+                  >
+                    <Sparkles size={15} /> Inventarla con IA
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="recipe-grid">
+                {filteredRecipes.map((recipe) => (
+                  <article
+                    key={recipe.id}
+                    className="recipe-card"
+                    onClick={() => setViewingRecipeId(recipe.id)}
+                  >
+                    <div className="recipe-media">
+                      <img
+                        src={recipe.imageUrl || '/images/pistachio-gelato.jpg'}
+                        alt={recipe.title}
+                        loading="lazy"
+                      />
+                      <span className="recipe-program-tag">{recipe.program}</span>
+                      <button
+                        type="button"
+                        className={`fav-btn ${recipe.isFavorite ? 'is-fav' : ''}`}
+                        aria-label="Marcar favorito"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleFavorite(recipe.id);
+                        }}
+                      >
+                        <Heart size={16} fill={recipe.isFavorite ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+
+                    <div className="recipe-body">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                        <h2 className="recipe-title">{recipe.title}</h2>
+                        {recipe.rating > 0 && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                              fontSize: '0.8rem',
+                              fontWeight: 700,
+                              color: '#B87C24',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Star size={13} fill="#D48A29" color="#D48A29" /> {recipe.rating}
+                          </span>
+                        )}
+                      </div>
+
+                      {recipe.subtitle && <p className="recipe-subtitle">{recipe.subtitle}</p>}
+
+                      <div className="tag-row">
+                        {recipe.source === 'ai' && <span className="mini-tag ai">Chef IA</span>}
+                        {recipe.tags.slice(0, 2).map((tag) => (
+                          <span key={tag} className={`mini-tag ${tag.includes('Proteína') ? 'protein' : ''}`}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="macro-strip">
+                        <span>
+                          <strong>{recipe.macros.calories}</strong> kcal
+                        </span>
+                        <span>
+                          <strong>{recipe.macros.protein}g</strong> prot
+                        </span>
+                        <span style={{ marginLeft: 'auto', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                          {recipe.servings} porc.
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* VIEW 2: EXPLORE NEW RECIPES */}
+        {activeTab === 'explore' && (
+          <section aria-label="Explorar nuevas ideas para Ninja Creami Deluxe">
+            <div className="page-header">
+              <div>
+                <h1 className="page-title">Explorar Nuevas Recetas</h1>
+                <p className="page-lead">
+                  Ideas virales y exclusivas para los 11 programas de la Ninja Creami Deluxe. Toca cualquiera para generarla al instante con medidas exactas de 24 oz.
+                </p>
+              </div>
+            </div>
+
+            <div className="idea-grid">
+              {DISCOVERY_IDEAS.map((idea) => (
+                <div key={idea.id} className="idea-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <span className="mini-tag ai">{idea.program}</span>
+                    <span className="mini-tag protein">{idea.badge}</span>
+                  </div>
+                  <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.22rem', margin: '4px 0 0' }}>
+                    {idea.title}
+                  </h2>
+                  <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--ink-secondary)', flex: 1 }}>
+                    {idea.description}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ alignSelf: 'flex-start', marginTop: 6 }}
+                    onClick={() => launchIdeaInAI(idea.prompt)}
+                  >
+                    <Sparkles size={14} /> Generar receta 24 oz
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* VIEW 3: GEMINI AI STUDIO */}
+        {activeTab === 'ai' && (
+          <AIStudioView
+            settings={settings}
+            initialPrompt={aiInitialPrompt}
+            onClearInitialPrompt={() => setAiInitialPrompt(undefined)}
+            onSaveRecipe={handleSaveRecipe}
+            onOpenSettings={() => setActiveTab('settings')}
+          />
+        )}
+
+        {/* VIEW 4: SETTINGS & CLOUD */}
+        {activeTab === 'settings' && (
+          <SettingsView
+            settings={settings}
+            recipes={recipes}
+            onSaveSettings={handleSaveSettings}
+            onSyncNow={() => handleSyncNow(false)}
+            onImportRecipes={handleImportRecipes}
+            isSyncing={syncState === 'syncing'}
+          />
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="mobile-nav" aria-label="Navegación móvil">
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'library' ? 'active' : ''}`}
+          onClick={() => setActiveTab('library')}
+        >
+          <BookOpen size={20} />
+          <span>Recetario</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'explore' ? 'active' : ''}`}
+          onClick={() => setActiveTab('explore')}
+        >
+          <Compass size={20} />
+          <span>Explorar</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'ai' ? 'active' : ''}`}
+          onClick={() => setActiveTab('ai')}
+        >
+          <Sparkles size={20} />
+          <span>Chef IA</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'settings' ? 'active' : ''}`}
+          onClick={() => setActiveTab('settings')}
+        >
+          <Settings size={20} />
+          <span>Ajustes</span>
+        </button>
+      </nav>
+
+      {/* Modals */}
+      {viewingRecipe && (
+        <RecipeDetailModal
+          recipe={viewingRecipe}
+          onClose={() => setViewingRecipeId(null)}
+          onEdit={(rec) => {
+            setViewingRecipeId(null);
+            setEditingRecipe(rec);
+            setIsEditorOpen(true);
+          }}
+          onDelete={handleDeleteRecipe}
+          onToggleFavorite={handleToggleFavorite}
+          onRate={handleRateRecipe}
+          onRecalculateMacros={handleRecalculateMacros}
+          isCalculatingMacros={isCalculatingMacros}
+        />
+      )}
+
+      {isEditorOpen && (
+        <RecipeEditorModal
+          initialRecipe={editingRecipe}
+          onSave={handleSaveRecipe}
+          onClose={() => {
+            setIsEditorOpen(false);
+            setEditingRecipe(null);
+          }}
+          onEstimateMacros={handleEstimateMacrosForEditor}
+        />
+      )}
+
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
