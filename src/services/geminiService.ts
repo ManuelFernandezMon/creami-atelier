@@ -34,13 +34,18 @@ async function callGeminiJSON<T>(
   systemInstruction: string,
   userPrompt: string
 ): Promise<T> {
+  const safeModel =
+    !model || model === 'gemini-2.5-flash' || model === 'gemini-2.0-flash'
+      ? 'gemini-3.8-flash'
+      : model;
+
   // If user didn't enter a personal key in Settings, try the secure Vercel /api/gemini proxy first
   if (!apiKey.trim()) {
     const proxyRes = await fetch('/api/gemini', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: model || 'gemini-2.5-flash',
+        model: safeModel,
         systemInstruction,
         userPrompt,
       }),
@@ -57,7 +62,9 @@ async function callGeminiJSON<T>(
     throw new Error('NO_API_KEY');
   }
 
-  const modelsToTry = Array.from(new Set([model || 'gemini-2.5-flash', 'gemini-2.0-flash']));
+  const modelsToTry = Array.from(
+    new Set([safeModel, 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'])
+  );
   let lastError = 'Error desconocido al conectar con Google Gemini.';
 
   for (const currentModel of modelsToTry) {

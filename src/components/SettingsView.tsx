@@ -177,8 +177,9 @@ export function SettingsView({
                 value={draft.geminiModel}
                 onChange={(e) => setDraft({ ...draft, geminiModel: e.target.value })}
               >
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recomendado)</option>
-                <option value="gemini-2.0-flash">Gemini 2.0 Flash (Rápido)</option>
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash (Recomendado)</option>
+                <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Gratis · Nuevo)</option>
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Ultra rápido)</option>
               </select>
             </div>
           </div>

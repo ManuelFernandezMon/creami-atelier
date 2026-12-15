@@ -36,7 +36,13 @@ export default async function handler(request: Request): Promise<Response> {
       userPrompt?: string;
     };
 
-    const modelsToTry = Array.from(new Set([body.model || 'gemini-2.5-flash', 'gemini-2.0-flash']));
+    const safeModel =
+      !body.model || body.model === 'gemini-2.5-flash' || body.model === 'gemini-2.0-flash'
+        ? 'gemini-3.8-flash'
+        : body.model;
+    const modelsToTry = Array.from(
+      new Set([safeModel, 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'])
+    );
     let lastError = 'Error al conectar con Google Gemini.';
     let lastStatus = 502;
 

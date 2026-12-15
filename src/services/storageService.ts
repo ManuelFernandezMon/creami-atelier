@@ -7,18 +7,24 @@ const SETTINGS_KEY = 'creami_atelier_settings_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: import.meta.env.VITE_GEMINI_API_KEY || '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-3.8-flash',
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
   supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
   syncCode: 'mi-cocina-creami',
   autoSync: true,
 };
 
+const RETIRED_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']);
+
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const merged = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as AppSettings;
+    if (!merged.geminiModel || RETIRED_MODELS.has(merged.geminiModel)) {
+      merged.geminiModel = 'gemini-3.8-flash';
+    }
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
