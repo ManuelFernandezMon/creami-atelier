@@ -54,8 +54,8 @@ export interface Recipe {
 export interface AppSettings {
   geminiApiKey: string;
   geminiModel: string;
-  supabaseUrl: string;
-  supabaseAnonKey: string;
+  firebaseProjectId: string;
+  firebaseApiKey: string;
   syncCode: string;
   autoSync: boolean;
 }

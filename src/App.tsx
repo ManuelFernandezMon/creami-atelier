@@ -84,7 +84,7 @@ export function App() {
       setRecipes(merged);
       setSyncState('synced');
       if (!silent) {
-        showToast(`Sincronizado con Supabase (${pushed} subidas, ${pulled} descargadas)`);
+        showToast(`Sincronizado con Firebase (${pushed} subidas, ${pulled} descargadas)`);
       }
     } catch (err) {
       setSyncState('error');

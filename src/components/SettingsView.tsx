@@ -24,35 +24,14 @@ interface SettingsViewProps {
   isSyncing: boolean;
 }
 
-const SUPABASE_SQL = `create table if not exists public.creami_recipes (
-  id text primary key,
-  sync_code text not null default 'default',
-  title text not null,
-  subtitle text,
-  program text not null,
-  spin_mode text not null default 'Full',
-  freeze_hours integer not null default 24,
-  respin_count integer not null default 1,
-  respin_liquid text,
-  servings integer not null default 2,
-  ingredients jsonb not null default '[]'::jsonb,
-  steps jsonb not null default '[]'::jsonb,
-  macros jsonb not null default '{}'::jsonb,
-  tags jsonb not null default '[]'::jsonb,
-  rating integer not null default 0,
-  is_favorite boolean not null default false,
-  notes text,
-  image_url text,
-  source text not null default 'user',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-alter table public.creami_recipes enable row level security;
-
-drop policy if exists "Allow sync_code read/write" on public.creami_recipes;
-create policy "Allow sync_code read/write"
-  on public.creami_recipes for all using (true) with check (true);`;
+const FIRESTORE_RULES = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /kitchens/{kitchenId}/recipes/{recipeId} {
+      allow read, write: if true;
+    }
+  }
+}`;
 
 export function SettingsView({
   settings,
@@ -65,8 +44,9 @@ export function SettingsView({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [testingAI, setTestingAI] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null);
-  const [copiedSql, setCopiedSql] = useState(false);
+  const [copiedRules, setCopiedRules] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
+  const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
 
   const handleSave = () => {
     onSaveSettings(draft);
@@ -83,10 +63,24 @@ export function SettingsView({
     setTestingAI(false);
   };
 
-  const handleCopySql = async () => {
-    await navigator.clipboard.writeText(SUPABASE_SQL);
-    setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 2000);
+  const handleCopyRules = async () => {
+    await navigator.clipboard.writeText(FIRESTORE_RULES);
+    setCopiedRules(true);
+    setTimeout(() => setCopiedRules(false), 2000);
+  };
+
+  const handlePasteFirebaseConfig = (raw: string) => {
+    const apiKeyMatch = raw.match(/apiKey["']?\s*:\s*["']([^"']+)["']/);
+    const projectIdMatch = raw.match(/projectId["']?\s*:\s*["']([^"']+)["']/);
+    if (apiKeyMatch || projectIdMatch) {
+      setDraft((prev) => ({
+        ...prev,
+        firebaseApiKey: apiKeyMatch ? apiKeyMatch[1] : prev.firebaseApiKey,
+        firebaseProjectId: projectIdMatch ? projectIdMatch[1] : prev.firebaseProjectId,
+      }));
+      setPasteFeedback('¡Listo! Se extrajeron Project ID y API Key automáticamente.');
+      setTimeout(() => setPasteFeedback(null), 3000);
+    }
   };
 
   const handleImportFile = (e: ChangeEvent<HTMLInputElement>) => {
@@ -112,7 +106,7 @@ export function SettingsView({
         <div>
           <h1 className="page-title">Ajustes &amp; Nube</h1>
           <p className="page-lead">
-            Conecta tu clave gratuita de Google Gemini y sincroniza tus recetas entre celular y computadora con Supabase gratis.
+            Conecta tu clave gratuita de Google Gemini y sincroniza tus recetas entre celular y computadora con Firebase Firestore (Plan Spark gratis, sin tarjeta).
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={handleSave}>
@@ -208,54 +202,86 @@ export function SettingsView({
           </div>
         </div>
 
-        {/* SUPABASE CLOUD SYNC */}
+        {/* FIREBASE FIRESTORE CLOUD SYNC */}
         <div className="surface-panel">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
             <Cloud size={20} color="var(--accent-pistachio)" />
             <h2 className="section-heading" style={{ margin: 0 }}>
-              2. Sincronización en la Nube (Supabase Gratis)
+              2. Sincronización en la Nube (Firebase Firestore Gratis)
             </h2>
           </div>
 
           <p style={{ marginTop: 0, color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
-            Crea un proyecto gratuito en{' '}
-            <a
-              href="https://supabase.com"
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: 'var(--accent-terracotta)', fontWeight: 600 }}
-            >
-              supabase.com <ExternalLink size={12} style={{ display: 'inline' }} />
-            </a>
-            , ejecuta el SQL de abajo en el <strong>SQL Editor</strong> y pega tu <strong>Project URL</strong> y{' '}
-            <strong>anon public key</strong> (en Settings → API). Usa el mismo <em>Código de Cocina</em> en tu celular y PC.
+            Plan <strong>Spark 100% gratuito</strong> (no pide tarjeta de crédito nunca). Incluye 50,000 lecturas y 20,000 escrituras diarias.
           </p>
+
+          <ol style={{ margin: '0 0 16px', paddingLeft: 20, fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+            <li>
+              Crea un proyecto gratis en{' '}
+              <a
+                href="https://console.firebase.google.com"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--accent-terracotta)', fontWeight: 600 }}
+              >
+                console.firebase.google.com <ExternalLink size={12} style={{ display: 'inline' }} />
+              </a>
+              .
+            </li>
+            <li>
+              En el menú izquierdo abre <strong>Build → Firestore Database → Create database</strong> (modo producción o prueba).
+            </li>
+            <li>
+              En la pestaña <strong>Rules</strong> de Firestore, pega las reglas de abajo y pulsa <strong>Publish</strong>.
+            </li>
+            <li>
+              Ve a <strong>Project Settings → Your apps → Web (&lt;/&gt;)</strong>, copia el objeto <code>firebaseConfig</code> y pégalo aquí abajo (o escribe solo <code>projectId</code> y <code>apiKey</code>).
+            </li>
+          </ol>
+
+          <div className="field" style={{ marginBottom: 14 }}>
+            <label className="field-label" htmlFor="set-fb-paste">
+              Pegado rápido (opcional: pega el bloque firebaseConfig completo aquí)
+            </label>
+            <textarea
+              id="set-fb-paste"
+              className="textarea"
+              style={{ minHeight: 62 }}
+              placeholder={'const firebaseConfig = {\n  apiKey: "AIza...",\n  projectId: "creami-atelier-..."\n};'}
+              onChange={(e) => handlePasteFirebaseConfig(e.target.value)}
+            />
+            {pasteFeedback && (
+              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-pistachio)' }}>
+                {pasteFeedback}
+              </span>
+            )}
+          </div>
 
           <div className="form-grid form-grid-2">
             <div className="field">
-              <label className="field-label" htmlFor="set-sb-url">
-                Supabase Project URL
+              <label className="field-label" htmlFor="set-fb-project">
+                Firebase Project ID
               </label>
               <input
-                id="set-sb-url"
+                id="set-fb-project"
                 className="input"
-                placeholder="https://tuproyecto.supabase.co"
-                value={draft.supabaseUrl}
-                onChange={(e) => setDraft({ ...draft, supabaseUrl: e.target.value })}
+                placeholder="creami-atelier-12345"
+                value={draft.firebaseProjectId}
+                onChange={(e) => setDraft({ ...draft, firebaseProjectId: e.target.value })}
               />
             </div>
 
             <div className="field">
-              <label className="field-label" htmlFor="set-sb-key">
-                Supabase Anon Public Key
+              <label className="field-label" htmlFor="set-fb-key">
+                Firebase Web API Key
               </label>
               <input
-                id="set-sb-key"
+                id="set-fb-key"
                 type="password"
                 className="input"
-                placeholder="eyJhbGciOi..."
-                value={draft.supabaseAnonKey}
-                onChange={(e) => setDraft({ ...draft, supabaseAnonKey: e.target.value })}
+                placeholder="AIzaSy..."
+                value={draft.firebaseApiKey}
+                onChange={(e) => setDraft({ ...draft, firebaseApiKey: e.target.value })}
               />
             </div>
           </div>
@@ -263,7 +289,7 @@ export function SettingsView({
           <div className="form-grid form-grid-2" style={{ marginTop: 14 }}>
             <div className="field">
               <label className="field-label" htmlFor="set-sync-code">
-                Código de Cocina (para vincular celular y PC)
+                Código de Cocina (el mismo en tu celular y PC)
               </label>
               <input
                 id="set-sync-code"
@@ -300,18 +326,18 @@ export function SettingsView({
               {isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}
             </button>
 
-            <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopySql}>
-              {copiedSql ? <Check size={14} /> : <Copy size={14} />}
-              {copiedSql ? 'SQL copiado' : 'Copiar SQL para Supabase'}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyRules}>
+              {copiedRules ? <Check size={14} /> : <Copy size={14} />}
+              {copiedRules ? 'Reglas copiadas' : 'Copiar Reglas de Firestore'}
             </button>
           </div>
 
           <details style={{ marginTop: 14 }}>
             <summary style={{ cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
-              Ver tabla SQL de Supabase (supabase/schema.sql)
+              Ver Reglas de Firestore (pegar en Firestore → Rules)
             </summary>
             <pre className="code-block" style={{ marginTop: 10 }}>
-              {SUPABASE_SQL}
+              {FIRESTORE_RULES}
             </pre>
           </details>
         </div>
