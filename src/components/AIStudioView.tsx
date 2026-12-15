@@ -21,6 +21,7 @@ import { DELUXE_PROGRAMS, DIETARY_TAGS } from '../types/recipe';
 import {
   adaptRecipeToDeluxe,
   calculateMacros,
+  checkServerGeminiAvailable,
   diagnoseTexture,
   generateDeluxeRecipe,
   getDemoDiagnosis,
@@ -56,6 +57,7 @@ export function AIStudioView({
   const [activeTab, setActiveTab] = useState<AIToolTab>('create');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [serverGeminiReady, setServerGeminiReady] = useState(false);
 
   // Create state
   const [prompt, setPrompt] = useState('');
@@ -79,7 +81,11 @@ export function AIStudioView({
   const [macroServings, setMacroServings] = useState(2);
   const [macroResult, setMacroResult] = useState<MacroEstimateResult | null>(null);
 
-  const hasApiKey = Boolean(settings.geminiApiKey.trim());
+  useEffect(() => {
+    checkServerGeminiAvailable().then(setServerGeminiReady);
+  }, []);
+
+  const hasApiKey = Boolean(settings.geminiApiKey.trim()) || serverGeminiReady;
 
   useEffect(() => {
     if (initialPrompt) {

@@ -8,13 +8,52 @@ import { DELUXE_PROGRAMS, PRESET_IMAGES } from '../types/recipe';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
+export async function checkServerGeminiAvailable(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/gemini', { method: 'GET' });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { configured?: boolean };
+    return Boolean(data.configured);
+  } catch {
+    return false;
+  }
+}
+
+function parseGeminiJSON<T>(text: string): T {
+  try {
+    const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+    return JSON.parse(cleaned) as T;
+  } catch {
+    throw new Error('No se pudo interpretar el JSON devuelto por Gemini. Intenta de nuevo.');
+  }
+}
+
 async function callGeminiJSON<T>(
   apiKey: string,
   model: string,
   systemInstruction: string,
   userPrompt: string
 ): Promise<T> {
+  // If user didn't enter a personal key in Settings, try the secure Vercel /api/gemini proxy first
   if (!apiKey.trim()) {
+    const proxyRes = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: model || 'gemini-2.5-flash',
+        systemInstruction,
+        userPrompt,
+      }),
+    }).catch(() => null);
+
+    if (proxyRes && proxyRes.ok) {
+      const data = (await proxyRes.json()) as { text?: string };
+      if (data.text) return parseGeminiJSON<T>(data.text);
+    }
+    if (proxyRes && proxyRes.status !== 404 && proxyRes.status !== 500) {
+      const errBody = await proxyRes.json().catch(() => ({}));
+      throw new Error((errBody as { error?: string }).error || `HTTP ${proxyRes.status}`);
+    }
     throw new Error('NO_API_KEY');
   }
 
@@ -22,10 +61,13 @@ async function callGeminiJSON<T>(
   let lastError = 'Error desconocido al conectar con Google Gemini.';
 
   for (const currentModel of modelsToTry) {
-    const endpoint = `${GEMINI_BASE}/${currentModel}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const endpoint = `${GEMINI_BASE}/${currentModel}:generateContent`;
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey.trim(),
+      },
       body: JSON.stringify({
         system_instruction: { parts: [{ text: systemInstruction }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
@@ -40,7 +82,6 @@ async function callGeminiJSON<T>(
       const errBody = await response.json().catch(() => ({}));
       const msg = errBody?.error?.message || `HTTP ${response.status}`;
       lastError = msg;
-      // If model not found or overloaded, try fallback model
       if (response.status === 404 || response.status === 503) {
         continue;
       }
@@ -53,12 +94,7 @@ async function callGeminiJSON<T>(
       throw new Error('Gemini devolvió una respuesta vacía.');
     }
 
-    try {
-      const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
-      return JSON.parse(cleaned) as T;
-    } catch {
-      throw new Error('No se pudo interpretar el JSON devuelto por Gemini. Intenta de nuevo.');
-    }
+    return parseGeminiJSON<T>(text);
   }
 
   throw new Error(lastError);
