@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
-  Cloud,
   CloudOff,
   Compass,
   Heart,
+  LogIn,
   Plus,
   Search,
   Settings,
@@ -22,7 +22,11 @@ import {
   pushRecipeToCloud,
   saveLocalRecipes,
   saveSettings,
+  signInWithGoogle,
+  signOutUser,
+  subscribeToAuth,
   syncAllWithCloud,
+  type CloudUser,
 } from './services/storageService';
 import { calculateMacros, getDemoMacros } from './services/geminiService';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
@@ -51,16 +55,15 @@ export function App() {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | undefined>(undefined);
 
-  // Sync & async status
-  const [syncState, setSyncState] = useState<'local' | 'syncing' | 'synced' | 'error'>(() =>
-    isCloudConfigured(loadSettings()) ? 'synced' : 'local'
-  );
+  // Auth, sync & async status
+  const [currentUser, setCurrentUser] = useState<CloudUser | null>(null);
+  const [syncState, setSyncState] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
   const [isCalculatingMacros, setIsCalculatingMacros] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2800);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
   };
 
   // Persist locally whenever recipes change
@@ -68,23 +71,63 @@ export function App() {
     saveLocalRecipes(recipes);
   }, [recipes]);
 
-  // Auto-sync on mount if Supabase is configured
+  // Subscribe to Firebase Google Authentication whenever Firebase settings change
   useEffect(() => {
-    if (isCloudConfigured(settings) && settings.autoSync) {
-      handleSyncNow(true);
+    if (!isCloudConfigured(settings)) {
+      setCurrentUser(null);
+      setSyncState('local');
+      return;
     }
+    const unsub = subscribeToAuth(settings, (user) => {
+      setCurrentUser(user);
+      if (user && settings.autoSync) {
+        setSyncState('syncing');
+        syncAllWithCloud(loadLocalRecipes(), settings, user.uid)
+          .then(({ merged }) => {
+            setRecipes(merged);
+            setSyncState('synced');
+          })
+          .catch(() => setSyncState('error'));
+      } else {
+        setSyncState('local');
+      }
+    });
+    return () => unsub();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [settings.firebaseProjectId, settings.firebaseApiKey]);
+
+  const handleSignInGoogle = async () => {
+    try {
+      const user = await signInWithGoogle(settings);
+      setCurrentUser(user);
+      showToast(`¡Hola, ${user.displayName}! Sincronizando tus recetas...`);
+      setSyncState('syncing');
+      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings, user.uid);
+      setRecipes(merged);
+      setSyncState('synced');
+      showToast(`Cuenta conectada (${pushed} subidas, ${pulled} descargadas)`);
+    } catch (err) {
+      setSyncState('error');
+      showToast(err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.');
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOutUser(settings);
+    setCurrentUser(null);
+    setSyncState('local');
+    showToast('Sesión cerrada (tus recetas siguen guardadas localmente)');
+  };
 
   const handleSyncNow = async (silent = false) => {
-    if (!isCloudConfigured(settings)) return;
+    if (!isCloudConfigured(settings) || !currentUser) return;
     setSyncState('syncing');
     try {
-      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings);
+      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings, currentUser.uid);
       setRecipes(merged);
       setSyncState('synced');
       if (!silent) {
-        showToast(`Sincronizado con Firebase (${pushed} subidas, ${pulled} descargadas)`);
+        showToast(`Sincronizado con tu cuenta (${pushed} subidas, ${pulled} descargadas)`);
       }
     } catch (err) {
       setSyncState('error');
@@ -97,14 +140,13 @@ export function App() {
   const handleSaveSettings = (next: AppSettings) => {
     setSettings(next);
     saveSettings(next);
-    setSyncState(isCloudConfigured(next) ? 'synced' : 'local');
   };
 
   const syncSingleRecipe = async (recipe: Recipe) => {
-    if (isCloudConfigured(settings) && settings.autoSync) {
+    if (isCloudConfigured(settings) && settings.autoSync && currentUser) {
       setSyncState('syncing');
       try {
-        await pushRecipeToCloud(recipe, settings);
+        await pushRecipeToCloud(recipe, settings, currentUser.uid);
         setSyncState('synced');
       } catch {
         setSyncState('error');
@@ -127,9 +169,9 @@ export function App() {
     setRecipes((prev) => prev.filter((r) => r.id !== id));
     setViewingRecipeId(null);
     showToast('Receta eliminada');
-    if (isCloudConfigured(settings) && settings.autoSync) {
+    if (isCloudConfigured(settings) && settings.autoSync && currentUser) {
       try {
-        await deleteRecipeFromCloud(id, settings);
+        await deleteRecipeFromCloud(id, settings, currentUser.uid);
       } catch {
         setSyncState('error');
       }
@@ -287,23 +329,49 @@ export function App() {
           </nav>
 
           <div className="topbar-actions">
-            <button
-              type="button"
-              className={`sync-indicator ${syncState === 'synced' ? 'synced' : syncState === 'error' ? 'error' : ''}`}
-              onClick={() => (isCloudConfigured(settings) ? handleSyncNow(false) : setActiveTab('settings'))}
-              title={isCloudConfigured(settings) ? 'Sincronizar con Supabase' : 'Configurar nube gratuita'}
-            >
-              {isCloudConfigured(settings) ? <Cloud size={14} /> : <CloudOff size={14} />}
-              <span>
-                {syncState === 'syncing'
-                  ? 'Sincronizando...'
-                  : syncState === 'synced'
-                  ? 'Nube activa'
-                  : syncState === 'error'
-                  ? 'Error nube'
-                  : 'Local'}
-              </span>
-            </button>
+            {currentUser ? (
+              <button
+                type="button"
+                className={`sync-indicator ${syncState === 'synced' ? 'synced' : syncState === 'error' ? 'error' : ''}`}
+                onClick={() => handleSyncNow(false)}
+                title={`${currentUser.email} — Clic para sincronizar`}
+              >
+                {currentUser.photoURL && (
+                  <img
+                    src={currentUser.photoURL}
+                    alt={currentUser.displayName}
+                    style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }}
+                  />
+                )}
+                <span>
+                  {syncState === 'syncing'
+                    ? 'Sincronizando...'
+                    : syncState === 'error'
+                    ? 'Error nube'
+                    : currentUser.displayName.split(' ')[0]}
+                </span>
+              </button>
+            ) : isCloudConfigured(settings) ? (
+              <button
+                type="button"
+                className="sync-indicator"
+                onClick={handleSignInGoogle}
+                title="Iniciar sesión con Google"
+              >
+                <LogIn size={14} />
+                <span>Entrar</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="sync-indicator"
+                onClick={() => setActiveTab('settings')}
+                title="Configurar cuenta de Google y nube gratis"
+              >
+                <CloudOff size={14} />
+                <span>Local</span>
+              </button>
+            )}
             <button
               type="button"
               id="btn-new-recipe"
@@ -568,7 +636,10 @@ export function App() {
           <SettingsView
             settings={settings}
             recipes={recipes}
+            currentUser={currentUser}
             onSaveSettings={handleSaveSettings}
+            onSignInGoogle={handleSignInGoogle}
+            onSignOut={handleSignOut}
             onSyncNow={() => handleSyncNow(false)}
             onImportRecipes={handleImportRecipes}
             isSyncing={syncState === 'syncing'}

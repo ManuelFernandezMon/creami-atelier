@@ -7,18 +7,27 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  LogIn,
+  LogOut,
   RefreshCw,
   Smartphone,
   Upload,
 } from 'lucide-react';
 import type { AppSettings, Recipe } from '../types/recipe';
 import { testGeminiConnection } from '../services/geminiService';
-import { exportRecipesJSON, isCloudConfigured } from '../services/storageService';
+import {
+  exportRecipesJSON,
+  isCloudConfigured,
+  type CloudUser,
+} from '../services/storageService';
 
 interface SettingsViewProps {
   settings: AppSettings;
   recipes: Recipe[];
+  currentUser: CloudUser | null;
   onSaveSettings: (next: AppSettings) => void;
+  onSignInGoogle: () => Promise<void>;
+  onSignOut: () => Promise<void>;
   onSyncNow: () => Promise<void>;
   onImportRecipes: (imported: Recipe[]) => void;
   isSyncing: boolean;
@@ -27,8 +36,8 @@ interface SettingsViewProps {
 const FIRESTORE_RULES = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /kitchens/{kitchenId}/recipes/{recipeId} {
-      allow read, write: if true;
+    match /users/{userId}/recipes/{recipeId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
     }
   }
 }`;
@@ -36,7 +45,10 @@ service cloud.firestore {
 export function SettingsView({
   settings,
   recipes,
+  currentUser,
   onSaveSettings,
+  onSignInGoogle,
+  onSignOut,
   onSyncNow,
   onImportRecipes,
   isSyncing,
@@ -47,6 +59,7 @@ export function SettingsView({
   const [copiedRules, setCopiedRules] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
 
   const handleSave = () => {
     onSaveSettings(draft);
@@ -73,13 +86,25 @@ export function SettingsView({
     const apiKeyMatch = raw.match(/apiKey["']?\s*:\s*["']([^"']+)["']/);
     const projectIdMatch = raw.match(/projectId["']?\s*:\s*["']([^"']+)["']/);
     if (apiKeyMatch || projectIdMatch) {
-      setDraft((prev) => ({
-        ...prev,
-        firebaseApiKey: apiKeyMatch ? apiKeyMatch[1] : prev.firebaseApiKey,
-        firebaseProjectId: projectIdMatch ? projectIdMatch[1] : prev.firebaseProjectId,
-      }));
-      setPasteFeedback('¡Listo! Se extrajeron Project ID y API Key automáticamente.');
-      setTimeout(() => setPasteFeedback(null), 3000);
+      const next = {
+        ...draft,
+        firebaseApiKey: apiKeyMatch ? apiKeyMatch[1] : draft.firebaseApiKey,
+        firebaseProjectId: projectIdMatch ? projectIdMatch[1] : draft.firebaseProjectId,
+      };
+      setDraft(next);
+      onSaveSettings(next);
+      setPasteFeedback('¡Listo! Se guardaron Project ID y API Key automáticamente.');
+      setTimeout(() => setPasteFeedback(null), 3200);
+    }
+  };
+
+  const handleGoogleClick = async () => {
+    setAuthLoading(true);
+    onSaveSettings(draft);
+    try {
+      await onSignInGoogle();
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -100,13 +125,15 @@ export function SettingsView({
     reader.readAsText(file);
   };
 
+  const cloudReady = isCloudConfigured(draft);
+
   return (
-    <section aria-label="Ajustes, IA gratuita y sincronización en la nube">
+    <section aria-label="Ajustes, Cuenta de Google, IA gratuita y nube">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Ajustes &amp; Nube</h1>
+          <h1 className="page-title">Ajustes &amp; Cuenta</h1>
           <p className="page-lead">
-            Conecta tu clave gratuita de Google Gemini y sincroniza tus recetas entre celular y computadora con Firebase Firestore (Plan Spark gratis, sin tarjeta).
+            Inicia sesión con Google para guardar tus recetas de forma privada en la nube y conecta Google Gemini IA gratis.
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={handleSave}>
@@ -116,12 +143,194 @@ export function SettingsView({
       </div>
 
       <div className="form-grid" style={{ gap: 22 }}>
+        {/* GOOGLE ACCOUNT + FIREBASE */}
+        <div className="surface-panel">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            <Cloud size={20} color="var(--accent-pistachio)" />
+            <h2 className="section-heading" style={{ margin: 0 }}>
+              1. Cuenta de Google &amp; Nube Privada (Firebase Gratis)
+            </h2>
+          </div>
+
+          {currentUser ? (
+            <div
+              className="callout success"
+              style={{ alignItems: 'center', marginBottom: 16 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                {currentUser.photoURL && (
+                  <img
+                    src={currentUser.photoURL}
+                    alt={currentUser.displayName}
+                    style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }}
+                  />
+                )}
+                <div>
+                  <strong style={{ display: 'block' }}>{currentUser.displayName}</strong>
+                  <span style={{ fontSize: '0.82rem', opacity: 0.85 }}>
+                    {currentUser.email} · Recetas privadas sincronizadas
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={onSyncNow}
+                  disabled={isSyncing}
+                >
+                  <RefreshCw size={14} className={isSyncing ? 'spin' : ''} />
+                  {isSyncing ? 'Sincronizando...' : 'Sincronizar'}
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onSignOut}>
+                  <LogOut size={14} /> Cerrar sesión
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '14px 16px',
+                background: 'var(--bg-linen)',
+                borderRadius: 'var(--radius-md)',
+                marginBottom: 16,
+              }}
+            >
+              <div style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+                <strong style={{ color: 'var(--ink-primary)', display: 'block' }}>
+                  Cada persona guarda sus propias recetas privadas
+                </strong>
+                Inicia sesión con tu cuenta de Google para sincronizar entre tu celular y computadora.
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleGoogleClick}
+                disabled={!cloudReady || authLoading}
+              >
+                {authLoading ? <Loader2 size={15} className="spin" /> : <LogIn size={15} />}
+                {authLoading ? 'Conectando...' : 'Iniciar sesión con Google'}
+              </button>
+            </div>
+          )}
+
+          <details open={!cloudReady}>
+            <summary
+              style={{
+                cursor: 'pointer',
+                fontSize: '0.88rem',
+                fontWeight: 700,
+                color: 'var(--ink-primary)',
+                marginBottom: 12,
+              }}
+            >
+              Configuración de Firebase (Plan Spark 100% gratis, sin tarjeta)
+            </summary>
+
+            <ol style={{ margin: '8px 0 16px', paddingLeft: 20, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
+              <li>
+                En{' '}
+                <a
+                  href="https://console.firebase.google.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: 'var(--accent-terracotta)', fontWeight: 600 }}
+                >
+                  Firebase Console <ExternalLink size={12} style={{ display: 'inline' }} />
+                </a>
+                , activa <strong>Build → Authentication → Sign-in method → Google → Enable</strong>.
+              </li>
+              <li>
+                En <strong>Authentication → Settings → Authorized domains</strong>, agrega tu dominio de Vercel (ej. <code>creami-atelier-...vercel.app</code>).
+              </li>
+              <li>
+                En <strong>Build → Firestore Database → Rules</strong>, pega las reglas privadas de abajo y pulsa <strong>Publish</strong>.
+              </li>
+              <li>
+                Pega tu <code>firebaseConfig</code> aquí abajo (o agrega <code>VITE_FIREBASE_PROJECT_ID</code> y <code>VITE_FIREBASE_API_KEY</code> en Vercel para que todos entren directo sin configurar nada).
+              </li>
+            </ol>
+
+            <div className="field" style={{ marginBottom: 14 }}>
+              <label className="field-label" htmlFor="set-fb-paste">
+                Pegado rápido (pega el bloque firebaseConfig completo aquí)
+              </label>
+              <textarea
+                id="set-fb-paste"
+                className="textarea"
+                style={{ minHeight: 60 }}
+                placeholder={'const firebaseConfig = {\n  apiKey: "AIza...",\n  projectId: "creami-app"\n};'}
+                onChange={(e) => handlePasteFirebaseConfig(e.target.value)}
+              />
+              {pasteFeedback && (
+                <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-pistachio)' }}>
+                  {pasteFeedback}
+                </span>
+              )}
+            </div>
+
+            <div className="form-grid form-grid-2">
+              <div className="field">
+                <label className="field-label" htmlFor="set-fb-project">
+                  Firebase Project ID
+                </label>
+                <input
+                  id="set-fb-project"
+                  className="input"
+                  placeholder="creami-app"
+                  value={draft.firebaseProjectId}
+                  onChange={(e) => setDraft({ ...draft, firebaseProjectId: e.target.value })}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="set-fb-key">
+                  Firebase Web API Key
+                </label>
+                <input
+                  id="set-fb-key"
+                  type="password"
+                  className="input"
+                  placeholder="AIzaSy..."
+                  value={draft.firebaseApiKey}
+                  onChange={(e) => setDraft({ ...draft, firebaseApiKey: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 14 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
+                <input
+                  type="checkbox"
+                  checked={draft.autoSync}
+                  onChange={(e) => setDraft({ ...draft, autoSync: e.target.checked })}
+                />
+                Sincronizar automáticamente al guardar recetas
+              </label>
+
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyRules}>
+                {copiedRules ? <Check size={14} /> : <Copy size={14} />}
+                {copiedRules ? 'Reglas copiadas' : 'Copiar Reglas Privadas de Firestore'}
+              </button>
+            </div>
+
+            <pre className="code-block" style={{ marginTop: 12 }}>
+              {FIRESTORE_RULES}
+            </pre>
+          </details>
+        </div>
+
         {/* GEMINI FREE API */}
         <div className="surface-panel">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
             <KeyRound size={20} color="var(--accent-terracotta)" />
             <h2 className="section-heading" style={{ margin: 0 }}>
-              1. Google Gemini IA (100% Gratis)
+              2. Google Gemini IA (100% Gratis)
             </h2>
           </div>
 
@@ -200,146 +409,6 @@ export function SettingsView({
               </span>
             )}
           </div>
-        </div>
-
-        {/* FIREBASE FIRESTORE CLOUD SYNC */}
-        <div className="surface-panel">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-            <Cloud size={20} color="var(--accent-pistachio)" />
-            <h2 className="section-heading" style={{ margin: 0 }}>
-              2. Sincronización en la Nube (Firebase Firestore Gratis)
-            </h2>
-          </div>
-
-          <p style={{ marginTop: 0, color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
-            Plan <strong>Spark 100% gratuito</strong> (no pide tarjeta de crédito nunca). Incluye 50,000 lecturas y 20,000 escrituras diarias.
-          </p>
-
-          <ol style={{ margin: '0 0 16px', paddingLeft: 20, fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
-            <li>
-              Crea un proyecto gratis en{' '}
-              <a
-                href="https://console.firebase.google.com"
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: 'var(--accent-terracotta)', fontWeight: 600 }}
-              >
-                console.firebase.google.com <ExternalLink size={12} style={{ display: 'inline' }} />
-              </a>
-              .
-            </li>
-            <li>
-              En el menú izquierdo abre <strong>Build → Firestore Database → Create database</strong> (modo producción o prueba).
-            </li>
-            <li>
-              En la pestaña <strong>Rules</strong> de Firestore, pega las reglas de abajo y pulsa <strong>Publish</strong>.
-            </li>
-            <li>
-              Ve a <strong>Project Settings → Your apps → Web (&lt;/&gt;)</strong>, copia el objeto <code>firebaseConfig</code> y pégalo aquí abajo (o escribe solo <code>projectId</code> y <code>apiKey</code>).
-            </li>
-          </ol>
-
-          <div className="field" style={{ marginBottom: 14 }}>
-            <label className="field-label" htmlFor="set-fb-paste">
-              Pegado rápido (opcional: pega el bloque firebaseConfig completo aquí)
-            </label>
-            <textarea
-              id="set-fb-paste"
-              className="textarea"
-              style={{ minHeight: 62 }}
-              placeholder={'const firebaseConfig = {\n  apiKey: "AIza...",\n  projectId: "creami-atelier-..."\n};'}
-              onChange={(e) => handlePasteFirebaseConfig(e.target.value)}
-            />
-            {pasteFeedback && (
-              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-pistachio)' }}>
-                {pasteFeedback}
-              </span>
-            )}
-          </div>
-
-          <div className="form-grid form-grid-2">
-            <div className="field">
-              <label className="field-label" htmlFor="set-fb-project">
-                Firebase Project ID
-              </label>
-              <input
-                id="set-fb-project"
-                className="input"
-                placeholder="creami-atelier-12345"
-                value={draft.firebaseProjectId}
-                onChange={(e) => setDraft({ ...draft, firebaseProjectId: e.target.value })}
-              />
-            </div>
-
-            <div className="field">
-              <label className="field-label" htmlFor="set-fb-key">
-                Firebase Web API Key
-              </label>
-              <input
-                id="set-fb-key"
-                type="password"
-                className="input"
-                placeholder="AIzaSy..."
-                value={draft.firebaseApiKey}
-                onChange={(e) => setDraft({ ...draft, firebaseApiKey: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div className="form-grid form-grid-2" style={{ marginTop: 14 }}>
-            <div className="field">
-              <label className="field-label" htmlFor="set-sync-code">
-                Código de Cocina (el mismo en tu celular y PC)
-              </label>
-              <input
-                id="set-sync-code"
-                className="input"
-                placeholder="mi-cocina-creami"
-                value={draft.syncCode}
-                onChange={(e) => setDraft({ ...draft, syncCode: e.target.value })}
-              />
-            </div>
-
-            <div className="field" style={{ justifyContent: 'flex-end' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.9rem' }}>
-                <input
-                  type="checkbox"
-                  checked={draft.autoSync}
-                  onChange={(e) => setDraft({ ...draft, autoSync: e.target.checked })}
-                />
-                Sincronizar automáticamente al guardar recetas
-              </label>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                onSaveSettings(draft);
-                setTimeout(() => onSyncNow(), 50);
-              }}
-              disabled={isSyncing || !isCloudConfigured(draft)}
-            >
-              <RefreshCw size={14} className={isSyncing ? 'spin' : ''} />
-              {isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}
-            </button>
-
-            <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyRules}>
-              {copiedRules ? <Check size={14} /> : <Copy size={14} />}
-              {copiedRules ? 'Reglas copiadas' : 'Copiar Reglas de Firestore'}
-            </button>
-          </div>
-
-          <details style={{ marginTop: 14 }}>
-            <summary style={{ cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
-              Ver Reglas de Firestore (pegar en Firestore → Rules)
-            </summary>
-            <pre className="code-block" style={{ marginTop: 10 }}>
-              {FIRESTORE_RULES}
-            </pre>
-          </details>
         </div>
 
         {/* BACKUP & APK / PWA INFO */}

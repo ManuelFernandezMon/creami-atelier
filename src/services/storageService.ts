@@ -1,5 +1,14 @@
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type Auth,
+  type User,
+} from 'firebase/auth';
+import {
   collection,
   deleteDoc,
   doc,
@@ -13,6 +22,13 @@ import { STARTER_RECIPES } from '../data/starterRecipes';
 
 const RECIPES_KEY = 'creami_atelier_recipes_v1';
 const SETTINGS_KEY = 'creami_atelier_settings_v1';
+
+export interface CloudUser {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+}
 
 export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: import.meta.env.VITE_GEMINI_API_KEY || '',
@@ -61,26 +77,22 @@ export function saveLocalRecipes(recipes: Recipe[]): void {
   localStorage.setItem(RECIPES_KEY, JSON.stringify(recipes));
 }
 
-/* Firebase Firestore Cloud Sync (Plan Spark 100% Gratis) */
+/* Firebase App + Auth (Google Sign-In) + Firestore (Plan Spark 100% Gratis) */
 let cachedFirebase: {
   projectId: string;
   apiKey: string;
   app: FirebaseApp;
+  auth: Auth;
   db: Firestore;
 } | null = null;
 
-function sanitizeSyncCode(code: string): string {
-  const cleaned = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-  return cleaned || 'mi-cocina-creami';
-}
-
-function getFirestoreDb(settings: AppSettings): Firestore | null {
+function getFirebaseServices(settings: AppSettings) {
   const projectId = settings.firebaseProjectId.trim();
   const apiKey = settings.firebaseApiKey.trim();
   if (!projectId || !apiKey) return null;
 
   if (cachedFirebase && cachedFirebase.projectId === projectId && cachedFirebase.apiKey === apiKey) {
-    return cachedFirebase.db;
+    return cachedFirebase;
   }
 
   if (cachedFirebase) {
@@ -88,10 +100,65 @@ function getFirestoreDb(settings: AppSettings): Firestore | null {
     cachedFirebase = null;
   }
 
-  const app = initializeApp({ apiKey, projectId }, `creami-${projectId}-${Date.now()}`);
+  const app = initializeApp(
+    {
+      apiKey,
+      projectId,
+      authDomain: `${projectId}.firebaseapp.com`,
+    },
+    `creami-${projectId}-${Date.now()}`
+  );
+  const auth = getAuth(app);
   const db = getFirestore(app);
-  cachedFirebase = { projectId, apiKey, app, db };
-  return db;
+  cachedFirebase = { projectId, apiKey, app, auth, db };
+  return cachedFirebase;
+}
+
+function mapUser(u: User | null): CloudUser | null {
+  if (!u) return null;
+  return {
+    uid: u.uid,
+    displayName: u.displayName || u.email?.split('@')[0] || 'Usuario',
+    email: u.email || '',
+    photoURL: u.photoURL || undefined,
+  };
+}
+
+export function isCloudConfigured(settings: AppSettings): boolean {
+  return Boolean(settings.firebaseProjectId.trim() && settings.firebaseApiKey.trim());
+}
+
+export function subscribeToAuth(
+  settings: AppSettings,
+  onChange: (user: CloudUser | null) => void
+): () => void {
+  const fb = getFirebaseServices(settings);
+  if (!fb) {
+    onChange(null);
+    return () => {};
+  }
+  return onAuthStateChanged(fb.auth, (user) => {
+    onChange(mapUser(user));
+  });
+}
+
+export async function signInWithGoogle(settings: AppSettings): Promise<CloudUser> {
+  const fb = getFirebaseServices(settings);
+  if (!fb) {
+    throw new Error('Primero configura tu Project ID y API Key de Firebase en Ajustes.');
+  }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(fb.auth, provider);
+  const mapped = mapUser(cred.user);
+  if (!mapped) throw new Error('No se pudo iniciar sesión con Google.');
+  return mapped;
+}
+
+export async function signOutUser(settings: AppSettings): Promise<void> {
+  const fb = getFirebaseServices(settings);
+  if (!fb) return;
+  await signOut(fb.auth);
 }
 
 function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
@@ -102,37 +169,42 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   return out as T;
 }
 
-export function isCloudConfigured(settings: AppSettings): boolean {
-  return Boolean(settings.firebaseProjectId.trim() && settings.firebaseApiKey.trim());
-}
-
-export async function pushRecipeToCloud(recipe: Recipe, settings: AppSettings): Promise<void> {
-  const db = getFirestoreDb(settings);
-  if (!db) return;
-  const kitchen = sanitizeSyncCode(settings.syncCode);
-  const ref = doc(db, 'kitchens', kitchen, 'recipes', recipe.id);
+export async function pushRecipeToCloud(
+  recipe: Recipe,
+  settings: AppSettings,
+  userId?: string | null
+): Promise<void> {
+  const fb = getFirebaseServices(settings);
+  if (!fb || !userId) return;
+  const ref = doc(fb.db, 'users', userId, 'recipes', recipe.id);
   await setDoc(ref, stripUndefined(recipe as unknown as Record<string, unknown>), { merge: true });
 }
 
-export async function deleteRecipeFromCloud(recipeId: string, settings: AppSettings): Promise<void> {
-  const db = getFirestoreDb(settings);
-  if (!db) return;
-  const kitchen = sanitizeSyncCode(settings.syncCode);
-  const ref = doc(db, 'kitchens', kitchen, 'recipes', recipeId);
+export async function deleteRecipeFromCloud(
+  recipeId: string,
+  settings: AppSettings,
+  userId?: string | null
+): Promise<void> {
+  const fb = getFirebaseServices(settings);
+  if (!fb || !userId) return;
+  const ref = doc(fb.db, 'users', userId, 'recipes', recipeId);
   await deleteDoc(ref);
 }
 
 export async function syncAllWithCloud(
   localRecipes: Recipe[],
-  settings: AppSettings
+  settings: AppSettings,
+  userId?: string | null
 ): Promise<{ merged: Recipe[]; pushed: number; pulled: number }> {
-  const db = getFirestoreDb(settings);
-  if (!db) {
+  const fb = getFirebaseServices(settings);
+  if (!fb) {
     throw new Error('Configura tu Project ID y API Key de Firebase en Ajustes primero.');
   }
+  if (!userId) {
+    throw new Error('Inicia sesión con tu cuenta de Google para sincronizar tus recetas.');
+  }
 
-  const kitchen = sanitizeSyncCode(settings.syncCode);
-  const colRef = collection(db, 'kitchens', kitchen, 'recipes');
+  const colRef = collection(fb.db, 'users', userId, 'recipes');
   const snapshot = await getDocs(colRef);
 
   const remoteMap = new Map<string, Recipe>();
@@ -177,7 +249,7 @@ export async function syncAllWithCloud(
     await Promise.all(
       toPush.map((r) =>
         setDoc(
-          doc(db, 'kitchens', kitchen, 'recipes', r.id),
+          doc(fb.db, 'users', userId, 'recipes', r.id),
           stripUndefined(r as unknown as Record<string, unknown>),
           { merge: true }
         )
