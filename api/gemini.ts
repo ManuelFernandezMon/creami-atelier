@@ -4,28 +4,39 @@ export const config = {
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
+const CORS_HEADERS = {
+  'Content-Type': 'application/json',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
 export default async function handler(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
   // Lightweight status check so the frontend knows if server-side Gemini is configured
   if (request.method === 'GET') {
     return new Response(JSON.stringify({ configured: Boolean(apiKey) }), {
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: CORS_HEADERS,
     });
   }
 
   if (request.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), {
       status: 405,
-      headers: { 'Content-Type': 'application/json' },
+      headers: CORS_HEADERS,
     });
   }
 
   if (!apiKey) {
     return new Response(
       JSON.stringify({ error: 'GEMINI_API_KEY no está configurada en las variables de entorno de Vercel.' }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
+      { status: 500, headers: CORS_HEADERS }
     );
   }
 
@@ -73,7 +84,7 @@ export default async function handler(request: Request): Promise<Response> {
         }
         return new Response(JSON.stringify({ error: lastError }), {
           status: upstream.status,
-          headers: { 'Content-Type': 'application/json' },
+          headers: CORS_HEADERS,
         });
       }
 
@@ -82,24 +93,24 @@ export default async function handler(request: Request): Promise<Response> {
       if (!text) {
         return new Response(JSON.stringify({ error: 'Gemini devolvió una respuesta vacía.' }), {
           status: 502,
-          headers: { 'Content-Type': 'application/json' },
+          headers: CORS_HEADERS,
         });
       }
 
       return new Response(JSON.stringify({ text, model: currentModel }), {
         status: 200,
-        headers: { 'Content-Type': 'application/json' },
+        headers: CORS_HEADERS,
       });
     }
 
     return new Response(JSON.stringify({ error: lastError }), {
       status: lastStatus,
-      headers: { 'Content-Type': 'application/json' },
+      headers: CORS_HEADERS,
     });
   } catch (err) {
     return new Response(
       JSON.stringify({ error: err instanceof Error ? err.message : 'Error interno en /api/gemini' }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
+      { status: 500, headers: CORS_HEADERS }
     );
   }
 }

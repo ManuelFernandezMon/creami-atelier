@@ -6,11 +6,20 @@ import type {
 } from '../types/recipe';
 import { DELUXE_PROGRAMS, PRESET_IMAGES } from '../types/recipe';
 
+import { isNativeAndroid } from './updateService';
+
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const REMOTE_API_BASE =
+  import.meta.env.VITE_API_BASE_URL ||
+  'https://creami-atelier-git-main-manifernandez2205-7121s-projects.vercel.app';
+
+function getGeminiProxyUrl(): string {
+  return isNativeAndroid() ? `${REMOTE_API_BASE}/api/gemini` : '/api/gemini';
+}
 
 export async function checkServerGeminiAvailable(): Promise<boolean> {
   try {
-    const res = await fetch('/api/gemini', { method: 'GET' });
+    const res = await fetch(getGeminiProxyUrl(), { method: 'GET' });
     if (!res.ok) return false;
     const data = (await res.json()) as { configured?: boolean };
     return Boolean(data.configured);
@@ -41,7 +50,7 @@ async function callGeminiJSON<T>(
 
   // If user didn't enter a personal key in Settings, try the secure Vercel /api/gemini proxy first
   if (!apiKey.trim()) {
-    const proxyRes = await fetch('/api/gemini', {
+    const proxyRes = await fetch(getGeminiProxyUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

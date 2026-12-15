@@ -29,10 +29,16 @@ import {
   type CloudUser,
 } from './services/storageService';
 import { calculateMacros, getDemoMacros } from './services/geminiService';
+import {
+  checkGitHubReleaseUpdate,
+  watchPWAUpdates,
+  type ReleaseUpdateInfo,
+} from './services/updateService';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeEditorModal } from './components/RecipeEditorModal';
 import { AIStudioView } from './components/AIStudioView';
 import { SettingsView } from './components/SettingsView';
+import { UpdateBanner } from './components/UpdateBanner';
 
 type ActiveTab = 'library' | 'explore' | 'ai' | 'settings';
 type SortOption = 'recent' | 'rating' | 'protein' | 'calories';
@@ -55,15 +61,56 @@ export function App() {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | undefined>(undefined);
 
-  // Auth, sync & async status
+  // Auth, sync & update status
   const [currentUser, setCurrentUser] = useState<CloudUser | null>(null);
   const [syncState, setSyncState] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
   const [isCalculatingMacros, setIsCalculatingMacros] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [pwaUpdateReady, setPwaUpdateReady] = useState(false);
+  const [releaseUpdate, setReleaseUpdate] = useState<ReleaseUpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
+  };
+
+  // Watch for PWA Service Worker updates & check GitHub Releases for newer APK/app versions
+  useEffect(() => {
+    const stopWatchingPWA = watchPWAUpdates(() => {
+      setPwaUpdateReady(true);
+      setUpdateDismissed(false);
+    });
+    checkGitHubReleaseUpdate().then((info) => {
+      if (info.hasUpdate) {
+        setReleaseUpdate(info);
+        setUpdateDismissed(false);
+      }
+    });
+    return () => stopWatchingPWA();
+  }, []);
+
+  const handleCheckUpdates = async (): Promise<string> => {
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg?.update();
+        if (reg?.waiting) {
+          setPwaUpdateReady(true);
+          setUpdateDismissed(false);
+          return '¡Nueva actualización lista! Pulsa el banner superior para aplicar.';
+        }
+      } catch {
+        // continue to GitHub check
+      }
+    }
+    const info = await checkGitHubReleaseUpdate();
+    if (info.hasUpdate) {
+      setReleaseUpdate(info);
+      setUpdateDismissed(false);
+      return `¡Nueva versión v${info.latestVersion} disponible!`;
+    }
+    return `Ya tienes la última versión (v${info.currentVersion}).`;
   };
 
   // Persist locally whenever recipes change
@@ -387,6 +434,14 @@ export function App() {
         </div>
       </header>
 
+      {!updateDismissed && (
+        <UpdateBanner
+          pwaUpdateReady={pwaUpdateReady}
+          releaseUpdate={releaseUpdate}
+          onDismiss={() => setUpdateDismissed(true)}
+        />
+      )}
+
       <main className="main-content">
         {/* VIEW 1: MY RECIPE LIBRARY */}
         {activeTab === 'library' && (
@@ -641,6 +696,7 @@ export function App() {
             onSignInGoogle={handleSignInGoogle}
             onSignOut={handleSignOut}
             onSyncNow={() => handleSyncNow(false)}
+            onCheckUpdates={handleCheckUpdates}
             onImportRecipes={handleImportRecipes}
             isSyncing={syncState === 'syncing'}
           />

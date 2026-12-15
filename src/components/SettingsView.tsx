@@ -20,6 +20,7 @@ import {
   isCloudConfigured,
   type CloudUser,
 } from '../services/storageService';
+import { APP_VERSION } from '../version';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -29,6 +30,7 @@ interface SettingsViewProps {
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onSyncNow: () => Promise<void>;
+  onCheckUpdates: () => Promise<string>;
   onImportRecipes: (imported: Recipe[]) => void;
   isSyncing: boolean;
 }
@@ -50,6 +52,7 @@ export function SettingsView({
   onSignInGoogle,
   onSignOut,
   onSyncNow,
+  onCheckUpdates,
   onImportRecipes,
   isSyncing,
 }: SettingsViewProps) {
@@ -60,6 +63,19 @@ export function SettingsView({
   const [savedToast, setSavedToast] = useState(false);
   const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateStatusMsg(null);
+    try {
+      const msg = await onCheckUpdates();
+      setUpdateStatusMsg(msg);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleSave = () => {
     onSaveSettings(draft);
@@ -430,18 +446,34 @@ export function SettingsView({
           </div>
 
           <div className="surface-panel">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <Smartphone size={18} color="var(--accent-terracotta)" />
-              <h3 className="section-heading" style={{ margin: 0 }}>
-                Instalar como PWA o APK Android
-              </h3>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Smartphone size={18} color="var(--accent-terracotta)" />
+                <h3 className="section-heading" style={{ margin: 0 }}>
+                  App, PWA &amp; Actualizaciones
+                </h3>
+              </div>
+              <span className="mini-tag">v{APP_VERSION}</span>
             </div>
-            <p style={{ margin: '0 0 8px', fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
-              <strong>PWA:</strong> Abre la app en Chrome o Safari y elige <em>"Añadir a pantalla de inicio"</em> para usarla sin internet.
+            <p style={{ margin: '0 0 10px', fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
+              La app detecta automáticamente nuevas versiones en Vercel (PWA) y en GitHub Releases (APK Android) con un banner de actualización.
             </p>
-            <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
-              <strong>Android APK:</strong> Proyecto configurado con Capacitor. Ejecuta <code>npm run build &amp;&amp; npx cap sync android</code> y abre <code>android/</code> en Android Studio.
-            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleCheckUpdates}
+                disabled={checkingUpdate}
+              >
+                <RefreshCw size={14} className={checkingUpdate ? 'spin' : ''} />
+                {checkingUpdate ? 'Buscando...' : 'Buscar actualizaciones'}
+              </button>
+              {updateStatusMsg && (
+                <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                  {updateStatusMsg}
+                </span>
+              )}
+            </div>
           </div>
         </div>
       </div>
