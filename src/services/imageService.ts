@@ -12,7 +12,7 @@ export interface StockPhotoResult {
 
 /**
  * Builds a 100% free AI food photography URL via Pollinations.ai (no API key required).
- * Uses a deterministic or custom seed so users can regenerate variations on demand.
+ * Note: Pollinations enforces a ~45s cooldown between unauthenticated generations.
  */
 export function buildAIImageUrl(
   titleOrPrompt: string,
@@ -37,45 +37,52 @@ export function buildAIImageUrl(
 
 /**
  * Searches 100% free Creative Commons / Public Domain photos via Openverse
- * with automatic fallback to Wikimedia Commons (no API key required).
+ * with automatic fallback to Wikimedia Commons (instant, no API key, no 45s limit).
  */
 export async function searchRoyaltyFreePhotos(query: string): Promise<StockPhotoResult[]> {
   const cleanQuery = query.trim();
   if (!cleanQuery) return [];
 
-  // 1. Try Openverse (aggregates CC0 / CC-BY / Public Domain photos across Flickr, Wikimedia, etc.)
-  try {
-    const q = encodeURIComponent(`${cleanQuery} ice cream dessert`);
-    const res = await fetch(
-      `https://api.openverse.org/v1/images/?q=${q}&page_size=9&license_type=commercial,modification&mature=false`,
-      { headers: { Accept: 'application/json' } }
-    );
-    if (res.ok) {
-      const data = (await res.json()) as {
-        results?: Array<{
-          id?: string;
-          url?: string;
-          thumbnail?: string;
-          title?: string;
-          license?: string;
-          creator?: string;
-        }>;
-      };
-      const mapped: StockPhotoResult[] = (data.results || [])
-        .filter((item) => item.url && (item.thumbnail || item.url))
-        .map((item, idx) => ({
-          id: item.id || `ov-${idx}`,
-          url: item.url!,
-          thumbnail: item.thumbnail || item.url!,
-          title: item.title || cleanQuery,
-          license: (item.license || 'CC').toUpperCase(),
-          creator: item.creator || undefined,
-          source: 'Openverse' as const,
-        }));
-      if (mapped.length > 0) return mapped;
+  const queriesToTry = [
+    `${cleanQuery} ice cream`,
+    cleanQuery,
+  ];
+
+  // 1. Try Openverse (CC0 / CC-BY / Public Domain photos)
+  for (const rawQ of queriesToTry) {
+    try {
+      const q = encodeURIComponent(rawQ);
+      const res = await fetch(
+        `https://api.openverse.org/v1/images/?q=${q}&page_size=9&license_type=commercial,modification&mature=false`,
+        { headers: { Accept: 'application/json' } }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          results?: Array<{
+            id?: string;
+            url?: string;
+            thumbnail?: string;
+            title?: string;
+            license?: string;
+            creator?: string;
+          }>;
+        };
+        const mapped: StockPhotoResult[] = (data.results || [])
+          .filter((item) => item.url && !item.url.toLowerCase().endsWith('.svg'))
+          .map((item, idx) => ({
+            id: item.id || `ov-${idx}`,
+            url: item.url!,
+            thumbnail: item.thumbnail || item.url!,
+            title: item.title || cleanQuery,
+            license: (item.license || 'CC').toUpperCase(),
+            creator: item.creator || undefined,
+            source: 'Openverse' as const,
+          }));
+        if (mapped.length > 0) return mapped;
+      }
+    } catch {
+      // fall through
     }
-  } catch {
-    // fall through to Wikimedia Commons
   }
 
   // 2. Fallback: Wikimedia Commons (Public Domain / CC)
@@ -118,4 +125,22 @@ export async function searchRoyaltyFreePhotos(query: string): Promise<StockPhoto
   }
 
   return [];
+}
+
+/**
+ * Fetches a single best-match royalty-free photo instantly (<1s, no rate limit).
+ */
+export async function findBestRoyaltyFreePhoto(
+  query: string,
+  fallbackUrl = '/images/pistachio-gelato.jpg'
+): Promise<string> {
+  try {
+    const results = await searchRoyaltyFreePhotos(query);
+    if (results.length > 0) {
+      return results[0].thumbnail || results[0].url;
+    }
+  } catch {
+    // ignore
+  }
+  return fallbackUrl;
 }

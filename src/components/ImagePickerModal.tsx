@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Image as ImageIcon, Loader2, RefreshCw, Search, Sparkles, Upload, X } from 'lucide-react';
 import type { DeluxeProgram } from '../types/recipe';
 import { PRESET_IMAGES } from '../types/recipe';
@@ -8,53 +8,63 @@ import {
   type StockPhotoResult,
 } from '../services/imageService';
 
+export type ImagePickerTab = 'search' | 'ai' | 'upload';
+
 interface ImagePickerModalProps {
   initialQuery: string;
+  initialTab?: ImagePickerTab;
   program?: DeluxeProgram;
   currentImageUrl?: string;
   onSelect: (imageUrl: string) => void;
   onClose: () => void;
 }
 
-type PickerTab = 'ai' | 'search' | 'upload';
-
 export function ImagePickerModal({
   initialQuery,
+  initialTab = 'search',
   program,
   currentImageUrl,
   onSelect,
   onClose,
 }: ImagePickerModalProps) {
-  const [tab, setTab] = useState<PickerTab>('ai');
+  const [tab, setTab] = useState<ImagePickerTab>(initialTab);
 
-  // AI generation state
-  const [aiPrompt, setAiPrompt] = useState(initialQuery || 'Helado artesanal cremoso');
-  const [aiPreviewUrl, setAiPreviewUrl] = useState<string | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-
-  // Stock photo search state
+  // Stock photo search state (instant, no 45s limit)
   const [searchTerm, setSearchTerm] = useState(initialQuery || '');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<StockPhotoResult[]>([]);
   const [searchedOnce, setSearchedOnce] = useState(false);
+
+  // AI generation state (Pollinations.ai)
+  const [aiPrompt, setAiPrompt] = useState(initialQuery || 'Helado artesanal cremoso');
+  const [aiPreviewUrl, setAiPreviewUrl] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+
+  const runSearch = async (term: string) => {
+    if (!term.trim()) return;
+    setSearching(true);
+    setSearchedOnce(true);
+    try {
+      const photos = await searchRoyaltyFreePhotos(term);
+      setResults(photos);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  // Auto-search immediately when opening on the Search tab so user sees results right away
+  useEffect(() => {
+    if (tab === 'search' && !searchedOnce && searchTerm.trim()) {
+      runSearch(searchTerm);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
 
   const handleGenerateAI = () => {
     if (!aiPrompt.trim()) return;
     setAiLoading(true);
     const url = buildAIImageUrl(aiPrompt, program, Math.floor(Math.random() * 999999));
     setAiPreviewUrl(url);
-  };
-
-  const handleSearchPhotos = async () => {
-    if (!searchTerm.trim()) return;
-    setSearching(true);
-    setSearchedOnce(true);
-    try {
-      const photos = await searchRoyaltyFreePhotos(searchTerm);
-      setResults(photos);
-    } finally {
-      setSearching(false);
-    }
   };
 
   const handleFileUpload = (file: File) => {
@@ -87,17 +97,17 @@ export function ImagePickerModal({
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
+              className={`chip ${tab === 'search' ? 'active' : ''}`}
+              onClick={() => setTab('search')}
+            >
+              <Search size={13} /> Buscar sin licencia (Rápido)
+            </button>
+            <button
+              type="button"
               className={`chip ${tab === 'ai' ? 'active' : ''}`}
               onClick={() => setTab('ai')}
             >
               <Sparkles size={13} /> Generar con IA
-            </button>
-            <button
-              type="button"
-              className={`chip ${tab === 'search' ? 'active' : ''}`}
-              onClick={() => setTab('search')}
-            >
-              <Search size={13} /> Buscar sin licencia
             </button>
             <button
               type="button"
@@ -108,12 +118,99 @@ export function ImagePickerModal({
             </button>
           </div>
 
-          {/* TAB 1: FREE AI GENERATION */}
+          {/* TAB 1: INSTANT ROYALTY-FREE PHOTO SEARCH (OPENVERSE + WIKIMEDIA) */}
+          {tab === 'search' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="field">
+                <label className="field-label" htmlFor="img-search-term">
+                  Fotos reales sin licencia (instantáneo, sin límites de espera)
+                </label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <input
+                    id="img-search-term"
+                    className="input"
+                    style={{ flex: 1, minWidth: 180 }}
+                    placeholder="Ej. chocolate, pistachio, strawberry, matcha, mango..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        runSearch(searchTerm);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => runSearch(searchTerm)}
+                    disabled={searching}
+                  >
+                    {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+                    Buscar
+                  </button>
+                </div>
+              </div>
+
+              {searching ? (
+                <div style={{ padding: '24px 0', textAlign: 'center', fontSize: '0.86rem', color: 'var(--ink-muted)' }}>
+                  <Loader2 size={20} className="spin" style={{ display: 'inline', marginRight: 8, verticalAlign: '-4px' }} />
+                  Buscando fotos reales sin licencia...
+                </div>
+              ) : results.length > 0 ? (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
+                    gap: 10,
+                  }}
+                >
+                  {results.map((photo) => (
+                    <button
+                      key={photo.id}
+                      type="button"
+                      onClick={() => {
+                        onSelect(photo.thumbnail || photo.url);
+                        onClose();
+                      }}
+                      style={{
+                        padding: 0,
+                        border:
+                          currentImageUrl === photo.url || currentImageUrl === photo.thumbnail
+                            ? '2px solid var(--accent-terracotta)'
+                            : '1px solid var(--border-subtle)',
+                        borderRadius: 'var(--radius-sm)',
+                        overflow: 'hidden',
+                        background: 'var(--bg-card)',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <img
+                        src={photo.thumbnail}
+                        alt={photo.title}
+                        loading="lazy"
+                        style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover' }}
+                      />
+                      <div style={{ padding: '6px 8px', fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                        <strong style={{ color: 'var(--ink-primary)' }}>{photo.license}</strong> · {photo.source}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : searchedOnce ? (
+                <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', margin: 0 }}>
+                  No encontramos fotos con ese término. Prueba palabras más simples o en inglés (ej. <em>vanilla</em>, <em>mango</em>, <em>chocolate</em>) o usa <strong>Generar con IA</strong>.
+                </p>
+              ) : null}
+            </div>
+          )}
+
+          {/* TAB 2: FREE AI GENERATION */}
           {tab === 'ai' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className="field">
                 <label className="field-label" htmlFor="img-ai-prompt">
-                  Describe tu helado (IA gratuita · Pollinations Flux)
+                  Generar con IA gratis (Pollinations · ~1 imagen cada 45 seg)
                 </label>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <input
@@ -196,88 +293,6 @@ export function ImagePickerModal({
                   </div>
                 </div>
               )}
-            </div>
-          )}
-
-          {/* TAB 2: ROYALTY-FREE PHOTO SEARCH (OPENVERSE + WIKIMEDIA) */}
-          {tab === 'search' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="field">
-                <label className="field-label" htmlFor="img-search-term">
-                  Buscar fotos reales sin licencia (Creative Commons / Dominio Público)
-                </label>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <input
-                    id="img-search-term"
-                    className="input"
-                    style={{ flex: 1, minWidth: 180 }}
-                    placeholder="Ej. chocolate, pistachio, strawberry, matcha, mango..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSearchPhotos();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={handleSearchPhotos}
-                    disabled={searching}
-                  >
-                    {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
-                    Buscar
-                  </button>
-                </div>
-              </div>
-
-              {results.length > 0 ? (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
-                    gap: 10,
-                  }}
-                >
-                  {results.map((photo) => (
-                    <button
-                      key={photo.id}
-                      type="button"
-                      onClick={() => {
-                        onSelect(photo.url);
-                        onClose();
-                      }}
-                      style={{
-                        padding: 0,
-                        border:
-                          currentImageUrl === photo.url
-                            ? '2px solid var(--accent-terracotta)'
-                            : '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-sm)',
-                        overflow: 'hidden',
-                        background: 'var(--bg-card)',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <img
-                        src={photo.thumbnail}
-                        alt={photo.title}
-                        loading="lazy"
-                        style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover' }}
-                      />
-                      <div style={{ padding: '6px 8px', fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                        <strong style={{ color: 'var(--ink-primary)' }}>{photo.license}</strong> · {photo.source}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : searchedOnce && !searching ? (
-                <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', margin: 0 }}>
-                  No encontramos fotos con ese término. Prueba en inglés (ej. <em>vanilla</em>, <em>mango</em>, <em>chocolate</em>) o usa la pestaña <strong>Generar con IA</strong>.
-                </p>
-              ) : null}
             </div>
           )}
 

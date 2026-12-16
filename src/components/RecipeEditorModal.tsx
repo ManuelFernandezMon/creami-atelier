@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Image as ImageIcon, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import type { DeluxeProgram, Ingredient, Recipe, SpinMode } from '../types/recipe';
 import { DELUXE_PROGRAMS, DIETARY_TAGS, PRESET_IMAGES } from '../types/recipe';
-import { ImagePickerModal } from './ImagePickerModal';
+import { ImagePickerModal, type ImagePickerTab } from './ImagePickerModal';
 
 interface RecipeEditorModalProps {
   initialRecipe?: Recipe | null;
@@ -26,6 +26,7 @@ export function RecipeEditorModal({
   const [servings, setServings] = useState(initialRecipe?.servings ?? 2);
   const [imageUrl, setImageUrl] = useState(initialRecipe?.imageUrl || PRESET_IMAGES[0].url);
   const [showImagePicker, setShowImagePicker] = useState(false);
+  const [pickerTab, setPickerTab] = useState<ImagePickerTab>('search');
   const [notes, setNotes] = useState(initialRecipe?.notes || '');
   const [tags, setTags] = useState<string[]>(initialRecipe?.tags || []);
 
@@ -241,31 +242,60 @@ export function RecipeEditorModal({
             {/* Image selector */}
             <div className="field">
               <span className="field-label">Foto de portada</span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                {imageUrl && (
+              {imageUrl && (
+                <div
+                  style={{
+                    height: 150,
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-linen)',
+                    marginBottom: 8,
+                  }}
+                >
                   <img
                     src={imageUrl}
                     alt="Portada"
-                    style={{
-                      width: 84,
-                      height: 62,
-                      objectFit: 'cover',
-                      borderRadius: 10,
-                      border: '1px solid var(--border-subtle)',
-                    }}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
-                )}
+                </div>
+              )}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setPickerTab('search');
+                    setShowImagePicker(true);
+                  }}
+                >
+                  <ImageIcon size={14} /> Buscar sin licencia
+                </button>
                 <button
                   type="button"
                   className="btn btn-accent btn-sm"
-                  onClick={() => setShowImagePicker(true)}
+                  onClick={() => {
+                    setPickerTab('ai');
+                    setShowImagePicker(true);
+                  }}
                 >
-                  <ImageIcon size={14} /> Generar con IA / Buscar sin licencia
+                  <Sparkles size={14} /> Generar con IA
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setPickerTab('upload');
+                    setShowImagePicker(true);
+                  }}
+                >
+                  Subir / Galería
                 </button>
               </div>
               {showImagePicker && (
                 <ImagePickerModal
-                  initialQuery={title || 'Helado artesanal'}
+                  initialQuery={title || 'ice cream'}
+                  initialTab={pickerTab}
                   program={program}
                   currentImageUrl={imageUrl}
                   onSelect={(url) => setImageUrl(url)}
