@@ -1,8 +1,10 @@
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type Auth,
@@ -30,11 +32,17 @@ export interface CloudUser {
   photoURL?: string;
 }
 
+// Public Firebase Web client config for creami-app (secured by Firestore per-user rules)
+const DEFAULT_FIREBASE_PROJECT_ID =
+  import.meta.env.VITE_FIREBASE_PROJECT_ID || 'creami-app';
+const DEFAULT_FIREBASE_API_KEY =
+  import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyDMjxITJP27CCj6uGh4GIKvnQ6sh6oDEc4';
+
 export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: import.meta.env.VITE_GEMINI_API_KEY || '',
   geminiModel: 'gemini-3.8-flash',
-  firebaseProjectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  firebaseApiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
+  firebaseProjectId: DEFAULT_FIREBASE_PROJECT_ID,
+  firebaseApiKey: DEFAULT_FIREBASE_API_KEY,
   syncCode: 'mi-cocina-creami',
   autoSync: true,
 };
@@ -45,7 +53,13 @@ export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    const merged = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as AppSettings;
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const merged: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      firebaseProjectId: parsed.firebaseProjectId?.trim() || DEFAULT_FIREBASE_PROJECT_ID,
+      firebaseApiKey: parsed.firebaseApiKey?.trim() || DEFAULT_FIREBASE_API_KEY,
+    };
     if (!merged.geminiModel || RETIRED_MODELS.has(merged.geminiModel)) {
       merged.geminiModel = 'gemini-3.8-flash';
     }
@@ -77,7 +91,7 @@ export function saveLocalRecipes(recipes: Recipe[]): void {
   localStorage.setItem(RECIPES_KEY, JSON.stringify(recipes));
 }
 
-/* Firebase App + Auth (Google Sign-In) + Firestore (Plan Spark 100% Gratis) */
+/* Firebase App + Auth (Google + Email/Password) + Firestore (Plan Spark 100% Gratis) */
 let cachedFirebase: {
   projectId: string;
   apiKey: string;
@@ -152,6 +166,36 @@ export async function signInWithGoogle(settings: AppSettings): Promise<CloudUser
   const cred = await signInWithPopup(fb.auth, provider);
   const mapped = mapUser(cred.user);
   if (!mapped) throw new Error('No se pudo iniciar sesión con Google.');
+  return mapped;
+}
+
+export async function signInWithEmail(
+  settings: AppSettings,
+  email: string,
+  password: string
+): Promise<CloudUser> {
+  const fb = getFirebaseServices(settings);
+  if (!fb) {
+    throw new Error('Firebase no está configurado.');
+  }
+  const cred = await signInWithEmailAndPassword(fb.auth, email.trim(), password);
+  const mapped = mapUser(cred.user);
+  if (!mapped) throw new Error('No se pudo iniciar sesión.');
+  return mapped;
+}
+
+export async function registerWithEmail(
+  settings: AppSettings,
+  email: string,
+  password: string
+): Promise<CloudUser> {
+  const fb = getFirebaseServices(settings);
+  if (!fb) {
+    throw new Error('Firebase no está configurado.');
+  }
+  const cred = await createUserWithEmailAndPassword(fb.auth, email.trim(), password);
+  const mapped = mapUser(cred.user);
+  if (!mapped) throw new Error('No se pudo crear la cuenta.');
   return mapped;
 }
 

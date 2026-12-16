@@ -20,8 +20,10 @@ import {
   loadLocalRecipes,
   loadSettings,
   pushRecipeToCloud,
+  registerWithEmail,
   saveLocalRecipes,
   saveSettings,
+  signInWithEmail,
   signInWithGoogle,
   signOutUser,
   subscribeToAuth,
@@ -31,6 +33,7 @@ import {
 import { calculateMacros, getDemoMacros } from './services/geminiService';
 import {
   checkGitHubReleaseUpdate,
+  isNativeAndroid,
   watchPWAUpdates,
   type ReleaseUpdateInfo,
 } from './services/updateService';
@@ -156,6 +159,37 @@ export function App() {
     } catch (err) {
       setSyncState('error');
       showToast(err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.');
+      throw err;
+    }
+  };
+
+  const handleSignInEmail = async (email: string, password: string) => {
+    try {
+      const user = await signInWithEmail(settings, email, password);
+      setCurrentUser(user);
+      setSyncState('syncing');
+      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings, user.uid);
+      setRecipes(merged);
+      setSyncState('synced');
+      showToast(`¡Hola, ${user.displayName}! (${pushed} subidas, ${pulled} descargadas)`);
+    } catch (err) {
+      setSyncState('error');
+      throw err;
+    }
+  };
+
+  const handleRegisterEmail = async (email: string, password: string) => {
+    try {
+      const user = await registerWithEmail(settings, email, password);
+      setCurrentUser(user);
+      setSyncState('syncing');
+      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings, user.uid);
+      setRecipes(merged);
+      setSyncState('synced');
+      showToast(`Cuenta creada (${pushed} subidas, ${pulled} descargadas)`);
+    } catch (err) {
+      setSyncState('error');
+      throw err;
     }
   };
 
@@ -402,8 +436,8 @@ export function App() {
               <button
                 type="button"
                 className="sync-indicator"
-                onClick={handleSignInGoogle}
-                title="Iniciar sesión con Google"
+                onClick={() => (isNativeAndroid() ? setActiveTab('settings') : handleSignInGoogle())}
+                title="Iniciar sesión"
               >
                 <LogIn size={14} />
                 <span>Entrar</span>
@@ -694,6 +728,8 @@ export function App() {
             currentUser={currentUser}
             onSaveSettings={handleSaveSettings}
             onSignInGoogle={handleSignInGoogle}
+            onSignInEmail={handleSignInEmail}
+            onRegisterEmail={handleRegisterEmail}
             onSignOut={handleSignOut}
             onSyncNow={() => handleSyncNow(false)}
             onCheckUpdates={handleCheckUpdates}

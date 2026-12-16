@@ -21,6 +21,7 @@ import {
   type CloudUser,
 } from '../services/storageService';
 import { APP_VERSION } from '../version';
+import { isNativeAndroid } from '../services/updateService';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -28,6 +29,8 @@ interface SettingsViewProps {
   currentUser: CloudUser | null;
   onSaveSettings: (next: AppSettings) => void;
   onSignInGoogle: () => Promise<void>;
+  onSignInEmail: (email: string, password: string) => Promise<void>;
+  onRegisterEmail: (email: string, password: string) => Promise<void>;
   onSignOut: () => Promise<void>;
   onSyncNow: () => Promise<void>;
   onCheckUpdates: () => Promise<string>;
@@ -50,6 +53,8 @@ export function SettingsView({
   currentUser,
   onSaveSettings,
   onSignInGoogle,
+  onSignInEmail,
+  onRegisterEmail,
   onSignOut,
   onSyncNow,
   onCheckUpdates,
@@ -63,8 +68,14 @@ export function SettingsView({
   const [savedToast, setSavedToast] = useState(false);
   const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+
+  const nativeAndroid = isNativeAndroid();
 
   const handleCheckUpdates = async () => {
     setCheckingUpdate(true);
@@ -115,10 +126,35 @@ export function SettingsView({
   };
 
   const handleGoogleClick = async () => {
+    setAuthError(null);
     setAuthLoading(true);
     onSaveSettings(draft);
     try {
       await onSignInGoogle();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleEmailSubmit = async () => {
+    if (!email.trim() || password.length < 6) {
+      setAuthError('Ingresa un correo válido y una contraseña de al menos 6 caracteres.');
+      return;
+    }
+    setAuthError(null);
+    setAuthLoading(true);
+    onSaveSettings(draft);
+    try {
+      if (authMode === 'login') {
+        await onSignInEmail(email, password);
+      } else {
+        await onRegisterEmail(email, password);
+      }
+      setPassword('');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Error al iniciar sesión.');
     } finally {
       setAuthLoading(false);
     }
@@ -144,12 +180,12 @@ export function SettingsView({
   const cloudReady = isCloudConfigured(draft);
 
   return (
-    <section aria-label="Ajustes, Cuenta de Google, IA gratuita y nube">
+    <section aria-label="Ajustes, Cuenta, IA gratuita y nube">
       <div className="page-header">
         <div>
           <h1 className="page-title">Ajustes &amp; Cuenta</h1>
           <p className="page-lead">
-            Inicia sesión con Google para guardar tus recetas de forma privada en la nube y conecta Google Gemini IA gratis.
+            Inicia sesión para guardar tus recetas de forma privada en la nube y conecta Google Gemini IA gratis.
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={handleSave}>
@@ -159,12 +195,12 @@ export function SettingsView({
       </div>
 
       <div className="form-grid" style={{ gap: 22 }}>
-        {/* GOOGLE ACCOUNT + FIREBASE */}
+        {/* ACCOUNT + FIREBASE */}
         <div className="surface-panel">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-            <Cloud size={20} color="var(--accent-pistachio)" />
+            <Cloud size={20} color="var(--accent-pistachio)" style={{ flexShrink: 0 }} />
             <h2 className="section-heading" style={{ margin: 0 }}>
-              1. Cuenta de Google &amp; Nube Privada (Firebase Gratis)
+              1. Tu Cuenta &amp; Nube Privada
             </h2>
           </div>
 
@@ -173,18 +209,18 @@ export function SettingsView({
               className="callout success"
               style={{ alignItems: 'center', marginBottom: 16 }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
                 {currentUser.photoURL && (
                   <img
                     src={currentUser.photoURL}
                     alt={currentUser.displayName}
-                    style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }}
+                    style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
                   />
                 )}
-                <div>
-                  <strong style={{ display: 'block' }}>{currentUser.displayName}</strong>
-                  <span style={{ fontSize: '0.82rem', opacity: 0.85 }}>
-                    {currentUser.email} · Recetas privadas sincronizadas
+                <div style={{ minWidth: 0 }}>
+                  <strong style={{ display: 'block', overflowWrap: 'anywhere' }}>{currentUser.displayName}</strong>
+                  <span style={{ fontSize: '0.82rem', opacity: 0.85, overflowWrap: 'anywhere' }}>
+                    {currentUser.email} · Recetas sincronizadas
                   </span>
                 </div>
               </div>
@@ -206,36 +242,106 @@ export function SettingsView({
           ) : (
             <div
               style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                padding: '14px 16px',
+                padding: '16px',
                 background: 'var(--bg-linen)',
                 borderRadius: 'var(--radius-md)',
                 marginBottom: 16,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
               }}
             >
               <div style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
-                <strong style={{ color: 'var(--ink-primary)', display: 'block' }}>
-                  Cada persona guarda sus propias recetas privadas
+                <strong style={{ color: 'var(--ink-primary)', display: 'block', marginBottom: 2 }}>
+                  Guarda y sincroniza tus recetas en la nube
                 </strong>
-                Inicia sesión con tu cuenta de Google para sincronizar entre tu celular y computadora.
+                Inicia sesión en tu celular y computadora con la misma cuenta.
               </div>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleGoogleClick}
-                disabled={!cloudReady || authLoading}
+
+              {!nativeAndroid && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={handleGoogleClick}
+                  disabled={!cloudReady || authLoading}
+                >
+                  {authLoading ? <Loader2 size={15} className="spin" /> : <LogIn size={15} />}
+                  {authLoading ? 'Conectando...' : 'Iniciar sesión con Google'}
+                </button>
+              )}
+
+              <div
+                style={{
+                  borderTop: nativeAndroid ? 'none' : '1px solid var(--border-subtle)',
+                  paddingTop: nativeAndroid ? 0 : 12,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
               >
-                {authLoading ? <Loader2 size={15} className="spin" /> : <LogIn size={15} />}
-                {authLoading ? 'Conectando...' : 'Iniciar sesión con Google'}
-              </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`chip ${authMode === 'login' ? 'active' : ''}`}
+                    onClick={() => {
+                      setAuthMode('login');
+                      setAuthError(null);
+                    }}
+                  >
+                    Entrar con correo
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip ${authMode === 'register' ? 'active' : ''}`}
+                    onClick={() => {
+                      setAuthMode('register');
+                      setAuthError(null);
+                    }}
+                  >
+                    Crear cuenta nueva
+                  </button>
+                </div>
+
+                <div className="form-grid form-grid-2">
+                  <input
+                    type="email"
+                    className="input"
+                    placeholder="tu-correo@gmail.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <input
+                    type="password"
+                    className="input"
+                    placeholder="Contraseña (mín. 6 caracteres)"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </div>
+
+                {authError && (
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-berry)' }}>
+                    {authError}
+                  </div>
+                )}
+
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm"
+                    onClick={handleEmailSubmit}
+                    disabled={!cloudReady || authLoading}
+                  >
+                    {authLoading ? <Loader2 size={14} className="spin" /> : <LogIn size={14} />}
+                    {authMode === 'login' ? 'Iniciar sesión' : 'Crear cuenta y sincronizar'}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
-          <details open={!cloudReady}>
+          <details>
             <summary
               style={{
                 cursor: 'pointer',
