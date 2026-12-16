@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { Image as ImageIcon, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import type { DeluxeProgram, Ingredient, Recipe, SpinMode } from '../types/recipe';
 import { DELUXE_PROGRAMS, DIETARY_TAGS, PRESET_IMAGES } from '../types/recipe';
+import { ImagePickerModal } from './ImagePickerModal';
 
 interface RecipeEditorModalProps {
   initialRecipe?: Recipe | null;
@@ -24,6 +25,7 @@ export function RecipeEditorModal({
   const [respinCount, setRespinCount] = useState(initialRecipe?.respinCount ?? 1);
   const [servings, setServings] = useState(initialRecipe?.servings ?? 2);
   const [imageUrl, setImageUrl] = useState(initialRecipe?.imageUrl || PRESET_IMAGES[0].url);
+  const [showImagePicker, setShowImagePicker] = useState(false);
   const [notes, setNotes] = useState(initialRecipe?.notes || '');
   const [tags, setTags] = useState<string[]>(initialRecipe?.tags || []);
 
@@ -66,16 +68,6 @@ export function RecipeEditorModal({
 
   const toggleTag = (tag: string) => {
     setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
-  };
-
-  const handlePhotoUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleEstimateWithAI = async () => {
@@ -249,40 +241,37 @@ export function RecipeEditorModal({
             {/* Image selector */}
             <div className="field">
               <span className="field-label">Foto de portada</span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                {PRESET_IMAGES.map((img) => (
-                  <button
-                    key={img.url}
-                    type="button"
-                    onClick={() => setImageUrl(img.url)}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                {imageUrl && (
+                  <img
+                    src={imageUrl}
+                    alt="Portada"
                     style={{
-                      padding: 2,
+                      width: 84,
+                      height: 62,
+                      objectFit: 'cover',
                       borderRadius: 10,
-                      border: imageUrl === img.url ? '2px solid var(--accent-terracotta)' : '2px solid transparent',
-                      background: 'none',
-                    }}
-                    title={img.label}
-                  >
-                    <img
-                      src={img.url}
-                      alt={img.label}
-                      style={{ width: 52, height: 40, objectFit: 'cover', borderRadius: 7 }}
-                    />
-                  </button>
-                ))}
-                <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                  <Upload size={14} /> Subir foto
-                  <input
-                    type="file"
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handlePhotoUpload(f);
+                      border: '1px solid var(--border-subtle)',
                     }}
                   />
-                </label>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={() => setShowImagePicker(true)}
+                >
+                  <ImageIcon size={14} /> Generar con IA / Buscar sin licencia
+                </button>
               </div>
+              {showImagePicker && (
+                <ImagePickerModal
+                  initialQuery={title || 'Helado artesanal'}
+                  program={program}
+                  currentImageUrl={imageUrl}
+                  onSelect={(url) => setImageUrl(url)}
+                  onClose={() => setShowImagePicker(false)}
+                />
+              )}
             </div>
 
             {/* Ingredients */}

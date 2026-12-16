@@ -4,6 +4,7 @@ import {
   Clock,
   Edit3,
   Heart,
+  Image as ImageIcon,
   RefreshCw,
   Snowflake,
   Sparkles,
@@ -12,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Recipe } from '../types/recipe';
+import { ImagePickerModal } from './ImagePickerModal';
 
 interface RecipeDetailModalProps {
   recipe: Recipe;
@@ -20,6 +22,7 @@ interface RecipeDetailModalProps {
   onDelete: (id: string) => void;
   onToggleFavorite: (id: string) => void;
   onRate: (id: string, rating: number) => void;
+  onUpdateImage: (id: string, imageUrl: string) => void;
   onRecalculateMacros: (recipe: Recipe) => Promise<void>;
   isCalculatingMacros: boolean;
 }
@@ -31,11 +34,13 @@ export function RecipeDetailModal({
   onDelete,
   onToggleFavorite,
   onRate,
+  onUpdateImage,
   onRecalculateMacros,
   isCalculatingMacros,
 }: RecipeDetailModalProps) {
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [macroMode, setMacroMode] = useState<'pint' | 'serving'>('pint');
+  const [showImagePicker, setShowImagePicker] = useState(false);
 
   const toggleIngredient = (id: string) => {
     setCheckedIds((prev) => {
@@ -101,10 +106,32 @@ export function RecipeDetailModal({
         </div>
 
         <div className="modal-body">
-          {recipe.imageUrl && (
-            <div className="detail-hero">
-              <img src={recipe.imageUrl} alt={recipe.title} />
-            </div>
+          <div className="detail-hero">
+            {recipe.imageUrl && <img src={recipe.imageUrl} alt={recipe.title} />}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowImagePicker(true)}
+              style={{
+                position: 'absolute',
+                bottom: 12,
+                right: 12,
+                background: 'rgba(255, 255, 255, 0.92)',
+                backdropFilter: 'blur(6px)',
+              }}
+            >
+              <ImageIcon size={14} /> Cambiar foto (IA / Gratis)
+            </button>
+          </div>
+
+          {showImagePicker && (
+            <ImagePickerModal
+              initialQuery={recipe.title}
+              program={recipe.program}
+              currentImageUrl={recipe.imageUrl}
+              onSelect={(url) => onUpdateImage(recipe.id, url)}
+              onClose={() => setShowImagePicker(false)}
+            />
           )}
 
           <div style={{ marginBottom: 18 }}>

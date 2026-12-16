@@ -3,6 +3,7 @@ import {
   BookmarkPlus,
   Calculator,
   CheckCircle2,
+  Image as ImageIcon,
   Loader2,
   Scale,
   Settings,
@@ -28,6 +29,7 @@ import {
   getDemoMacros,
   getDemoRecipe,
 } from '../services/geminiService';
+import { ImagePickerModal } from './ImagePickerModal';
 
 type AIToolTab = 'create' | 'adapt' | 'texture' | 'macros';
 
@@ -59,6 +61,7 @@ export function AIStudioView({
   const [error, setError] = useState<string | null>(null);
   const [serverGeminiReady, setServerGeminiReady] = useState(false);
   const [checkingServerGemini, setCheckingServerGemini] = useState(true);
+  const [showImagePicker, setShowImagePicker] = useState(false);
 
   // Create state
   const [prompt, setPrompt] = useState('');
@@ -440,6 +443,39 @@ export function AIStudioView({
       {/* GENERATED OR ADAPTED RECIPE PREVIEW */}
       {(activeTab === 'create' || activeTab === 'adapt') && generatedRecipe && (
         <div className="surface-panel" style={{ marginTop: 22 }}>
+          {generatedRecipe.imageUrl && (
+            <div className="detail-hero" style={{ height: 220, marginBottom: 16 }}>
+              <img src={generatedRecipe.imageUrl} alt={generatedRecipe.title} />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowImagePicker(true)}
+                style={{
+                  position: 'absolute',
+                  bottom: 10,
+                  right: 10,
+                  background: 'rgba(255, 255, 255, 0.92)',
+                  backdropFilter: 'blur(6px)',
+                }}
+              >
+                <ImageIcon size={14} /> Cambiar / Regenerar foto
+              </button>
+            </div>
+          )}
+
+          {showImagePicker && (
+            <ImagePickerModal
+              initialQuery={generatedRecipe.title}
+              program={generatedRecipe.program}
+              currentImageUrl={generatedRecipe.imageUrl}
+              onSelect={(url) => {
+                setGeneratedRecipe({ ...generatedRecipe, imageUrl: url });
+                setSavedNotice(false);
+              }}
+              onClose={() => setShowImagePicker(false)}
+            />
+          )}
+
           <div
             style={{
               display: 'flex',

@@ -283,6 +283,21 @@ export function App() {
     if (updated) syncSingleRecipe(updated);
   };
 
+  const handleUpdateRecipeImage = (id: string, imageUrl: string) => {
+    let updated: Recipe | undefined;
+    setRecipes((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        updated = { ...r, imageUrl, updatedAt: new Date().toISOString() };
+        return updated;
+      })
+    );
+    if (updated) {
+      showToast('Foto de receta actualizada');
+      syncSingleRecipe(updated);
+    }
+  };
+
   const handleEstimateMacrosForEditor = async (ingredientsText: string, servings: number) => {
     try {
       const res = settings.geminiApiKey.trim()
@@ -788,6 +803,7 @@ export function App() {
           onDelete={handleDeleteRecipe}
           onToggleFavorite={handleToggleFavorite}
           onRate={handleRateRecipe}
+          onUpdateImage={handleUpdateRecipeImage}
           onRecalculateMacros={handleRecalculateMacros}
           isCalculatingMacros={isCalculatingMacros}
         />

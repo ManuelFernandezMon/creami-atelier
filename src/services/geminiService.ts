@@ -4,9 +4,10 @@ import type {
   Recipe,
   TextureDiagnosis,
 } from '../types/recipe';
-import { DELUXE_PROGRAMS, PRESET_IMAGES } from '../types/recipe';
+import { DELUXE_PROGRAMS } from '../types/recipe';
 
 import { isNativeAndroid } from './updateService';
+import { buildAIImageUrl } from './imageService';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const REMOTE_API_BASE =
@@ -132,7 +133,8 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown extra) con exactam
   "steps": ["Paso 1...", "Paso 2..."],
   "macros": { "calories": 380, "protein": 35, "carbs": 30, "fat": 9, "sugar": 12 },
   "tags": ["Alto en Proteína", "Sin Azúcar"],
-  "notes": "Consejo de experto específico para Ninja Creami Deluxe 24 oz"
+  "notes": "Consejo de experto específico para Ninja Creami Deluxe 24 oz",
+  "imagePrompt": "Short English editorial food photography prompt describing this exact ice cream/dessert in a ceramic bowl or glass, warm sunlit kitchen, no text"
 }
 Reglas críticas de Ninja Creami Deluxe (NC501):
 - El vaso Deluxe tiene capacidad de 24 oz (710 ml) hasta MAX FILL. Escala todos los ingredientes para ~600-680 ml de mezcla líquida total.
@@ -141,23 +143,6 @@ Reglas críticas de Ninja Creami Deluxe (NC501):
 - Los macros deben ser el TOTAL aproximado del vaso completo de 24 oz.
 `;
 
-function pickPresetImage(title: string, program: DeluxeProgram): string {
-  const lower = title.toLowerCase();
-  if (lower.includes('café') || lower.includes('espresso') || lower.includes('tiramis') || program === 'Creamiccino') {
-    return PRESET_IMAGES[4].url;
-  }
-  if (lower.includes('chocolate') || lower.includes('cacao') || lower.includes('oreo') || lower.includes('brownie')) {
-    return PRESET_IMAGES[2].url;
-  }
-  if (lower.includes('pistacho') || lower.includes('matcha') || lower.includes('menta') || program === 'Gelato') {
-    return PRESET_IMAGES[0].url;
-  }
-  if (lower.includes('mango') || lower.includes('piña') || lower.includes('lim') || lower.includes('maracuy') || program === 'Sorbet' || program === 'Slushi') {
-    return PRESET_IMAGES[1].url;
-  }
-  return PRESET_IMAGES[3].url;
-}
-
 function normalizeGeneratedRecipe(raw: Record<string, unknown>): Recipe {
   const now = new Date().toISOString();
   const program = DELUXE_PROGRAMS.includes(raw.program as DeluxeProgram)
@@ -165,6 +150,7 @@ function normalizeGeneratedRecipe(raw: Record<string, unknown>): Recipe {
     : 'Lite Ice Cream';
   const title = String(raw.title || 'Receta Ninja Creami Deluxe');
   const rawIngredients = Array.isArray(raw.ingredients) ? raw.ingredients : [];
+  const imagePrompt = typeof raw.imagePrompt === 'string' && raw.imagePrompt.trim() ? raw.imagePrompt.trim() : title;
 
   return {
     id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -195,7 +181,7 @@ function normalizeGeneratedRecipe(raw: Record<string, unknown>): Recipe {
     rating: 0,
     isFavorite: false,
     notes: raw.notes ? String(raw.notes) : undefined,
-    imageUrl: pickPresetImage(title, program),
+    imageUrl: buildAIImageUrl(imagePrompt, program),
     source: 'ai',
     createdAt: now,
     updatedAt: now,
