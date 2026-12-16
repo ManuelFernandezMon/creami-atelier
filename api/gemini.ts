@@ -23,7 +23,7 @@ async function invokeGeminiModel(
     responseMimeType: 'application/json',
   };
   if (disableThinking) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
   }
 
   return fetch(`${GEMINI_BASE}/${model}:generateContent`, {
@@ -85,7 +85,6 @@ export default async function handler(request: Request): Promise<Response> {
     let lastStatus = 502;
 
     for (const currentModel of modelsToTry) {
-      // Disable thinking budget first for ultra-fast ~1-2s responses
       let upstream = await invokeGeminiModel(
         currentModel,
         apiKey,
@@ -94,18 +93,15 @@ export default async function handler(request: Request): Promise<Response> {
         true
       );
 
-      // If a model rejects thinkingConfig with 400, retry without it
+      // If a model rejects thinkingConfig with 400, unconditionally retry without it
       if (upstream.status === 400) {
-        const errCheck = await upstream.clone().text();
-        if (/thinking/i.test(errCheck)) {
-          upstream = await invokeGeminiModel(
-            currentModel,
-            apiKey,
-            body.systemInstruction || '',
-            body.userPrompt || '',
-            false
-          );
-        }
+        upstream = await invokeGeminiModel(
+          currentModel,
+          apiKey,
+          body.systemInstruction || '',
+          body.userPrompt || '',
+          false
+        );
       }
 
       if (!upstream.ok) {
