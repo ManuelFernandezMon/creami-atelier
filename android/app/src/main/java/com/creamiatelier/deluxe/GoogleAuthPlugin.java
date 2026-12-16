@@ -18,7 +18,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
-import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException;
 import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "GoogleAuth")
@@ -68,7 +67,7 @@ public class GoogleAuthPlugin extends Plugin {
                                 ret.put("email", googleCred.getId());
                                 ret.put("displayName", googleCred.getDisplayName());
                                 call.resolve(ret);
-                            } catch (GoogleIdTokenParsingException e) {
+                            } catch (Exception e) {
                                 call.reject("Error al leer el token de Google: " + e.getMessage());
                             }
                         } else {
