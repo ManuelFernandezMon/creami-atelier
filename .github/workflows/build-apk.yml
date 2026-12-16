@@ -33,12 +33,13 @@ jobs:
           java-version: '21'
 
       - name: Restore persistent Android signing keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          mkdir -p ~/.android
-          echo "$KEYSTORE_B64" | base64 --decode > ~/.android/debug.keystore
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 --decode > ~/.android/debug.keystore
+          fi
 
       - name: Install dependencies & build web bundle
         run: |
