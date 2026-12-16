@@ -13,6 +13,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(GoogleAuthPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Keep status bar & navigation bar warm cream with dark readable icons

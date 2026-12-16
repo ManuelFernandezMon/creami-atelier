@@ -1,9 +1,11 @@
+import { registerPlugin } from '@capacitor/core';
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -21,6 +23,17 @@ import {
 } from 'firebase/firestore';
 import type { AppSettings, Recipe } from '../types/recipe';
 import { STARTER_RECIPES } from '../data/starterRecipes';
+import { isNativeAndroid } from './updateService';
+
+interface GoogleAuthNativePlugin {
+  signIn(options: { clientId: string }): Promise<{
+    idToken: string;
+    email?: string;
+    displayName?: string;
+  }>;
+}
+
+const GoogleAuthNative = registerPlugin<GoogleAuthNativePlugin>('GoogleAuth');
 
 const RECIPES_KEY = 'creami_atelier_recipes_v1';
 const SETTINGS_KEY = 'creami_atelier_settings_v1';
@@ -37,6 +50,9 @@ const DEFAULT_FIREBASE_PROJECT_ID =
   import.meta.env.VITE_FIREBASE_PROJECT_ID || 'creami-app';
 const DEFAULT_FIREBASE_API_KEY =
   import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyDMjxITJP27CCj6uGh4GIKvnQ6sh6oDEc4';
+const GOOGLE_WEB_CLIENT_ID =
+  import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID ||
+  '556100389603-ur63btq34n0oi2tseu1ebc7cid9lgpth.apps.googleusercontent.com';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: import.meta.env.VITE_GEMINI_API_KEY || '',
@@ -161,6 +177,19 @@ export async function signInWithGoogle(settings: AppSettings): Promise<CloudUser
   if (!fb) {
     throw new Error('Primero configura tu Project ID y API Key de Firebase en Ajustes.');
   }
+
+  if (isNativeAndroid()) {
+    const result = await GoogleAuthNative.signIn({ clientId: GOOGLE_WEB_CLIENT_ID });
+    if (!result?.idToken) {
+      throw new Error('Google no devolvió un token de sesión.');
+    }
+    const credential = GoogleAuthProvider.credential(result.idToken);
+    const cred = await signInWithCredential(fb.auth, credential);
+    const mapped = mapUser(cred.user);
+    if (!mapped) throw new Error('No se pudo iniciar sesión con Google.');
+    return mapped;
+  }
+
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   const cred = await signInWithPopup(fb.auth, provider);

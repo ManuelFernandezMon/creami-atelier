@@ -21,7 +21,6 @@ import {
   type CloudUser,
 } from '../services/storageService';
 import { APP_VERSION } from '../version';
-import { isNativeAndroid } from '../services/updateService';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -74,8 +73,6 @@ export function SettingsView({
   const [password, setPassword] = useState('');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
-
-  const nativeAndroid = isNativeAndroid();
 
   const handleCheckUpdates = async () => {
     setCheckingUpdate(true);
@@ -258,23 +255,21 @@ export function SettingsView({
                 Inicia sesión en tu celular y computadora con la misma cuenta.
               </div>
 
-              {!nativeAndroid && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ alignSelf: 'flex-start' }}
-                  onClick={handleGoogleClick}
-                  disabled={!cloudReady || authLoading}
-                >
-                  {authLoading ? <Loader2 size={15} className="spin" /> : <LogIn size={15} />}
-                  {authLoading ? 'Conectando...' : 'Iniciar sesión con Google'}
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={handleGoogleClick}
+                disabled={!cloudReady || authLoading}
+              >
+                {authLoading ? <Loader2 size={15} className="spin" /> : <LogIn size={15} />}
+                {authLoading ? 'Conectando...' : 'Iniciar sesión con Google'}
+              </button>
 
               <div
                 style={{
-                  borderTop: nativeAndroid ? 'none' : '1px solid var(--border-subtle)',
-                  paddingTop: nativeAndroid ? 0 : 12,
+                  borderTop: '1px solid var(--border-subtle)',
+                  paddingTop: 12,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 10,
