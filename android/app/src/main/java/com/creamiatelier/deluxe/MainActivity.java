@@ -16,19 +16,20 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GoogleAuthPlugin.class);
         super.onCreate(savedInstanceState);
 
-        // Keep status bar & navigation bar warm cream with dark readable icons
         int creamBg = Color.parseColor("#FAF7F2");
         getWindow().setStatusBarColor(creamBg);
         getWindow().setNavigationBarColor(Color.WHITE);
 
-        WindowInsetsControllerCompat controller =
-            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (controller != null) {
-            controller.setAppearanceLightStatusBars(true);
-            controller.setAppearanceLightNavigationBars(true);
-        }
+        View decorView = getWindow().getDecorView();
+        decorView.post(() -> {
+            WindowInsetsControllerCompat controller =
+                WindowCompat.getInsetsController(getWindow(), decorView);
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(true);
+                controller.setAppearanceLightNavigationBars(true);
+            }
+        });
 
-        // Apply exact system bar insets so header never overlaps status bar on Android 15/16+
         View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
             contentView.setBackgroundColor(creamBg);

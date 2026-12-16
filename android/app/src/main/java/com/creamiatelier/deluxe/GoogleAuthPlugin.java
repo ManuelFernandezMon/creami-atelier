@@ -1,5 +1,6 @@
 package com.creamiatelier.deluxe;
 
+import android.app.Activity;
 import android.os.CancellationSignal;
 import androidx.annotation.NonNull;
 import androidx.credentials.Credential;
@@ -16,6 +17,7 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import java.util.concurrent.Executors;
@@ -31,24 +33,40 @@ public class GoogleAuthPlugin extends Plugin {
             return;
         }
 
-        if (getActivity() == null) {
+        Activity activity = getActivity();
+        if (activity == null) {
             call.reject("No se pudo acceder a la actividad de Android.");
             return;
         }
 
+        // Credential Manager UI MUST be launched on the main Android UI thread
+        activity.runOnUiThread(() -> launchCredentialPicker(activity, clientId.trim(), call, true));
+    }
+
+    private void launchCredentialPicker(
+        Activity activity,
+        String clientId,
+        PluginCall call,
+        boolean useSignInButtonOption
+    ) {
         try {
-            GetSignInWithGoogleOption googleOption = new GetSignInWithGoogleOption.Builder(clientId.trim())
-                .build();
+            GetCredentialRequest.Builder reqBuilder = new GetCredentialRequest.Builder();
+            if (useSignInButtonOption) {
+                GetSignInWithGoogleOption googleOption = new GetSignInWithGoogleOption.Builder(clientId)
+                    .build();
+                reqBuilder.addCredentialOption(googleOption);
+            } else {
+                GetGoogleIdOption googleIdOption = new GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .build();
+                reqBuilder.addCredentialOption(googleIdOption);
+            }
 
-            GetCredentialRequest request = new GetCredentialRequest.Builder()
-                .addCredentialOption(googleOption)
-                .build();
-
-            CredentialManager credentialManager = CredentialManager.create(getActivity());
-
+            CredentialManager credentialManager = CredentialManager.create(activity);
             credentialManager.getCredentialAsync(
-                getActivity(),
-                request,
+                activity,
+                reqBuilder.build(),
                 new CancellationSignal(),
                 Executors.newSingleThreadExecutor(),
                 new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
@@ -77,12 +95,20 @@ public class GoogleAuthPlugin extends Plugin {
 
                     @Override
                     public void onError(@NonNull GetCredentialException e) {
+                        String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                        // If SignInWithGoogleOption fails on this device, retry once with GetGoogleIdOption
+                        if (useSignInButtonOption && !(e instanceof GetCredentialCancellationException)) {
+                            activity.runOnUiThread(() ->
+                                launchCredentialPicker(activity, clientId, call, false)
+                            );
+                            return;
+                        }
                         if (e instanceof GetCredentialCancellationException) {
-                            call.reject("Inicio de sesión cancelado.");
+                            call.reject("Inicio de sesión cancelado (" + detail + ")");
                         } else if (e instanceof NoCredentialException) {
-                            call.reject("No se encontró ninguna cuenta de Google en este dispositivo.");
+                            call.reject("No se encontraron cuentas de Google disponibles (" + detail + ")");
                         } else {
-                            call.reject("Error de Google Sign-In: " + e.getMessage());
+                            call.reject("Error de Google Sign-In: " + detail);
                         }
                     }
                 }

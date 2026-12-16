@@ -10,8 +10,7 @@ import { isNativeAndroid } from './updateService';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const REMOTE_API_BASE =
-  import.meta.env.VITE_API_BASE_URL ||
-  'https://creami-atelier-git-main-manifernandez2205-7121s-projects.vercel.app';
+  import.meta.env.VITE_API_BASE_URL || 'https://creami-atelier.vercel.app';
 
 function getGeminiProxyUrl(): string {
   return isNativeAndroid() ? `${REMOTE_API_BASE}/api/gemini` : '/api/gemini';

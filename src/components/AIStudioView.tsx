@@ -58,6 +58,7 @@ export function AIStudioView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverGeminiReady, setServerGeminiReady] = useState(false);
+  const [checkingServerGemini, setCheckingServerGemini] = useState(true);
 
   // Create state
   const [prompt, setPrompt] = useState('');
@@ -82,7 +83,9 @@ export function AIStudioView({
   const [macroResult, setMacroResult] = useState<MacroEstimateResult | null>(null);
 
   useEffect(() => {
-    checkServerGeminiAvailable().then(setServerGeminiReady);
+    checkServerGeminiAvailable()
+      .then(setServerGeminiReady)
+      .finally(() => setCheckingServerGemini(false));
   }, []);
 
   const hasApiKey = Boolean(settings.geminiApiKey.trim()) || serverGeminiReady;
@@ -200,7 +203,7 @@ export function AIStudioView({
         </div>
       </div>
 
-      {!hasApiKey && (
+      {!hasApiKey && !checkingServerGemini && (
         <div className="callout">
           <div>
             <strong>Aún no has agregado tu clave gratuita de Google Gemini.</strong>{' '}
