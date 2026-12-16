@@ -102,9 +102,17 @@ export const DIETARY_TAGS = [
 ];
 
 export const PRESET_IMAGES = [
+  { label: 'Vainilla', url: '/images/vanilla-bean.jpg' },
+  { label: 'Cookies & Cream', url: '/images/cookies-cream.jpg' },
+  { label: 'Chocolate Fudge', url: '/images/chocolate-protein.jpg' },
+  { label: 'Cheesecake Fresa', url: '/images/strawberry-cheesecake.jpg' },
   { label: 'Pistacho Gelato', url: '/images/pistachio-gelato.jpg' },
-  { label: 'Sorbete de Mango', url: '/images/mango-sorbet.jpg' },
-  { label: 'Chocolate Proteico', url: '/images/chocolate-protein.jpg' },
-  { label: 'Cheesecake de Fresa', url: '/images/strawberry-cheesecake.jpg' },
+  { label: 'Matcha Gelato', url: '/images/matcha-gelato.jpg' },
+  { label: 'Maní y Caramelo', url: '/images/peanut-butter-caramel.jpg' },
+  { label: 'Tiramisú', url: '/images/tiramisu-gelato.jpg' },
+  { label: 'Menta Chocolate', url: '/images/mint-choc-chip.jpg' },
+  { label: 'Sorbete Mango', url: '/images/mango-sorbet.jpg' },
+  { label: 'Frutos Rojos', url: '/images/berries-sorbet.jpg' },
+  { label: 'Piña y Limón', url: '/images/lemon-pineapple.jpg' },
   { label: 'Creamiccino Café', url: '/images/creamiccino-coffee.jpg' },
 ];

@@ -1,146 +1,130 @@
 import type { DeluxeProgram } from '../types/recipe';
+import { isNativeAndroid } from './updateService';
 
-export interface StockPhotoResult {
+export interface PexelsPhotoResult {
   id: string;
   url: string;
   thumbnail: string;
   title: string;
-  license: string;
-  creator?: string;
-  source: 'Openverse' | 'Wikimedia';
+  photographer: string;
+}
+
+export interface PexelsSearchResponse {
+  configured: boolean;
+  photos: PexelsPhotoResult[];
+  error?: string;
+}
+
+const REMOTE_API_BASE =
+  import.meta.env.VITE_API_BASE_URL || 'https://creami-atelier.vercel.app';
+
+function getPhotosProxyUrl(query: string): string {
+  const base = isNativeAndroid() ? `${REMOTE_API_BASE}/api/photos` : '/api/photos';
+  return `${base}?q=${encodeURIComponent(query.trim())}`;
 }
 
 /**
- * Builds a 100% free AI food photography URL via Pollinations.ai (no API key required).
- * Note: Pollinations enforces a ~45s cooldown between unauthenticated generations.
+ * Matches any recipe title/ingredients to the best cohesive editorial photo
+ * from our 13 built-in artisanal Creami Atelier photos (0ms, works offline).
  */
-export function buildAIImageUrl(
-  titleOrPrompt: string,
-  program?: DeluxeProgram,
-  seed?: number
-): string {
-  const clean = titleOrPrompt.trim();
-  const isAlreadyDetailed = clean.length > 55 && /photography|bowl|scoop|lighting/i.test(clean);
-  const programHint =
-    program === 'Creamiccino' || program === 'Slushi' || program === 'Frozen Drink' || program === 'Milkshake'
-      ? 'in a clear ribbed glass'
-      : 'scoops in a matte artisan ceramic bowl';
-
-  const fullPrompt = isAlreadyDetailed
-    ? clean
-    : `Editorial overhead-angled food photography of ${clean} ${programHint}, warm sunlit kitchen table, soft natural daylight, shallow depth of field, appetizing creamy texture, Kinfolk culinary magazine style, no text, no watermark`;
-
-  const finalSeed = seed ?? Math.floor(Math.random() * 999999);
-  const encoded = encodeURIComponent(fullPrompt);
-  return `https://image.pollinations.ai/prompt/${encoded}?width=768&height=576&nologo=true&seed=${finalSeed}`;
-}
-
-/**
- * Searches 100% free Creative Commons / Public Domain photos via Openverse
- * with automatic fallback to Wikimedia Commons (instant, no API key, no 45s limit).
- */
-export async function searchRoyaltyFreePhotos(query: string): Promise<StockPhotoResult[]> {
-  const cleanQuery = query.trim();
-  if (!cleanQuery) return [];
-
-  const queriesToTry = [
-    `${cleanQuery} ice cream`,
-    cleanQuery,
-  ];
-
-  // 1. Try Openverse (CC0 / CC-BY / Public Domain photos)
-  for (const rawQ of queriesToTry) {
-    try {
-      const q = encodeURIComponent(rawQ);
-      const res = await fetch(
-        `https://api.openverse.org/v1/images/?q=${q}&page_size=9&license_type=commercial,modification&mature=false`,
-        { headers: { Accept: 'application/json' } }
-      );
-      if (res.ok) {
-        const data = (await res.json()) as {
-          results?: Array<{
-            id?: string;
-            url?: string;
-            thumbnail?: string;
-            title?: string;
-            license?: string;
-            creator?: string;
-          }>;
-        };
-        const mapped: StockPhotoResult[] = (data.results || [])
-          .filter((item) => item.url && !item.url.toLowerCase().endsWith('.svg'))
-          .map((item, idx) => ({
-            id: item.id || `ov-${idx}`,
-            url: item.url!,
-            thumbnail: item.thumbnail || item.url!,
-            title: item.title || cleanQuery,
-            license: (item.license || 'CC').toUpperCase(),
-            creator: item.creator || undefined,
-            source: 'Openverse' as const,
-          }));
-        if (mapped.length > 0) return mapped;
-      }
-    } catch {
-      // fall through
-    }
+export function pickBestCuratedPhoto(text: string, program?: DeluxeProgram): string {
+  const s = text.toLowerCase();
+  if (/oreo|cookie|galleta|krisp|cereal|marshmallow|malvavisco|stracciatella/.test(s)) {
+    return '/images/cookies-cream.jpg';
   }
+  if (/matcha|t[eé] verde|green tea/.test(s)) {
+    return '/images/matcha-gelato.jpg';
+  }
+  if (/menta|mint|hierbabuena/.test(s)) {
+    return '/images/mint-choc-chip.jpg';
+  }
+  if (/tiramis|mascarpone|amaretto/.test(s)) {
+    return '/images/tiramisu-gelato.jpg';
+  }
+  if (/caf[eé]|espresso|latte|mocha|moka|creamiccino|capuccino|frapp/.test(s) || program === 'Creamiccino') {
+    return '/images/creamiccino-coffee.jpg';
+  }
+  if (/pistach/.test(s)) {
+    return '/images/pistachio-gelato.jpg';
+  }
+  if (/man[ií]|cacahuate|peanut|pb2|pl[aá]tano|banana|caramel|dulce de leche|cajeta|avellana|churro|canela/.test(s)) {
+    return '/images/peanut-butter-caramel.jpg';
+  }
+  if (/chocolate|cacao|brownie|fudge|nutella|choco/.test(s)) {
+    return '/images/chocolate-protein.jpg';
+  }
+  if (/mora|frambuesa|ar[aá]ndano|berry|berries|frutos rojos|cereza|zarzamora|uva|sand[ií]a/.test(s)) {
+    return '/images/berries-sorbet.jpg';
+  }
+  if (/fresa|frutilla|strawberry|cheesecake|pay de queso/.test(s)) {
+    return '/images/strawberry-cheesecake.jpg';
+  }
+  if (/pi[ñn]a|pineapple|dole|lim[oó]n|lemon|c[ií]trico|naranja|maracuy|passion/.test(s) || program === 'Slushi') {
+    return '/images/lemon-pineapple.jpg';
+  }
+  if (/mango|durazno|melocot[oó]n|papaya|tropical/.test(s) || program === 'Sorbet') {
+    return '/images/mango-sorbet.jpg';
+  }
+  return '/images/vanilla-bean.jpg';
+}
 
-  // 2. Fallback: Wikimedia Commons (Public Domain / CC)
+/**
+ * Searches professional royalty-free Pexels food photography via Vercel /api/photos.
+ */
+export async function searchPexelsPhotos(query: string): Promise<PexelsSearchResponse> {
+  if (!query.trim()) {
+    return { configured: true, photos: [] };
+  }
   try {
-    const q = encodeURIComponent(`${cleanQuery} ice cream filetype:bitmap`);
-    const res = await fetch(
-      `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${q}&gsrlimit=9&prop=imageinfo&iiprop=url&iiurlwidth=640&format=json&origin=*`
-    );
-    if (res.ok) {
-      const data = (await res.json()) as {
-        query?: {
-          pages?: Record<
-            string,
-            {
-              pageid?: number;
-              title?: string;
-              imageinfo?: Array<{ thumburl?: string; url?: string }>;
-            }
-          >;
-        };
+    const res = await fetch(getPhotosProxyUrl(query), {
+      headers: { Accept: 'application/json' },
+    });
+    const data = (await res.json()) as PexelsSearchResponse;
+    return {
+      configured: Boolean(data.configured),
+      photos: Array.isArray(data.photos) ? data.photos : [],
+      error: data.error,
+    };
+  } catch {
+    return {
+      configured: false,
+      photos: [],
+      error: 'No se pudo conectar con el buscador de Pexels.',
+    };
+  }
+}
+
+/**
+ * Compresses a camera or gallery image file to a lightweight JPEG data URL (~60-90 KB)
+ * so it syncs smoothly to Firebase Firestore across all devices.
+ */
+export function compressImageFile(file: File, maxDim = 800, quality = 0.78): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la foto.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagen no soportado.'));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
       };
-      const pages = Object.values(data.query?.pages || {});
-      return pages
-        .filter((p) => p.imageinfo?.[0]?.thumburl || p.imageinfo?.[0]?.url)
-        .map((p, idx) => {
-          const info = p.imageinfo![0];
-          const url = info.thumburl || info.url!;
-          return {
-            id: String(p.pageid || `wm-${idx}`),
-            url,
-            thumbnail: url,
-            title: (p.title || cleanQuery).replace(/^File:/i, ''),
-            license: 'CC / Wikimedia',
-            source: 'Wikimedia' as const,
-          };
-        });
-    }
-  } catch {
-    // ignore
-  }
-
-  return [];
-}
-
-/**
- * Fetches a single best-match royalty-free photo instantly (<1s, no rate limit).
- */
-export async function findBestRoyaltyFreePhoto(
-  query: string,
-  fallbackUrl = '/images/pistachio-gelato.jpg'
-): Promise<string> {
-  try {
-    const results = await searchRoyaltyFreePhotos(query);
-    if (results.length > 0) {
-      return results[0].thumbnail || results[0].url;
-    }
-  } catch {
-    // ignore
-  }
-  return fallbackUrl;
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }

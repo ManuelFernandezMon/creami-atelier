@@ -26,7 +26,7 @@ export function RecipeEditorModal({
   const [servings, setServings] = useState(initialRecipe?.servings ?? 2);
   const [imageUrl, setImageUrl] = useState(initialRecipe?.imageUrl || PRESET_IMAGES[0].url);
   const [showImagePicker, setShowImagePicker] = useState(false);
-  const [pickerTab, setPickerTab] = useState<ImagePickerTab>('search');
+  const [pickerTab, setPickerTab] = useState<ImagePickerTab>('gallery');
   const [notes, setNotes] = useState(initialRecipe?.notes || '');
   const [tags, setTags] = useState<string[]>(initialRecipe?.tags || []);
 
@@ -265,31 +265,41 @@ export function RecipeEditorModal({
                   type="button"
                   className="btn btn-primary btn-sm"
                   onClick={() => {
-                    setPickerTab('search');
+                    setPickerTab('gallery');
                     setShowImagePicker(true);
                   }}
                 >
-                  <ImageIcon size={14} /> Buscar sin licencia
+                  <Sparkles size={14} /> Galería Creami
                 </button>
                 <button
                   type="button"
                   className="btn btn-accent btn-sm"
                   onClick={() => {
-                    setPickerTab('ai');
+                    setPickerTab('pexels');
                     setShowImagePicker(true);
                   }}
                 >
-                  <Sparkles size={14} /> Generar con IA
+                  <ImageIcon size={14} /> Pexels Pro
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => {
-                    setPickerTab('upload');
+                    setPickerTab('camera');
                     setShowImagePicker(true);
                   }}
                 >
-                  Subir / Galería
+                  Cámara / Subir
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setPickerTab('url');
+                    setShowImagePicker(true);
+                  }}
+                >
+                  Pegar URL
                 </button>
               </div>
               {showImagePicker && (

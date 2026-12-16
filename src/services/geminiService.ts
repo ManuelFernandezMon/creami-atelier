@@ -8,7 +8,7 @@ import type {
 import { DELUXE_PROGRAMS } from '../types/recipe';
 
 import { isNativeAndroid } from './updateService';
-import { findBestRoyaltyFreePhoto } from './imageService';
+import { pickBestCuratedPhoto } from './imageService';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const REMOTE_API_BASE =
@@ -155,7 +155,7 @@ async function normalizeGeneratedRecipe(raw: Record<string, unknown>): Promise<R
     typeof raw.imageQuery === 'string' && raw.imageQuery.trim()
       ? raw.imageQuery.trim()
       : title;
-  const resolvedImage = await findBestRoyaltyFreePhoto(imageQuery);
+  const resolvedImage = pickBestCuratedPhoto(`${title} ${imageQuery}`, program);
 
   return {
     id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
