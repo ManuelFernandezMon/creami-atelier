@@ -46,34 +46,40 @@ async function callGeminiJSON<T>(
 ): Promise<T> {
   const safeModel =
     !model || model === 'gemini-2.5-flash' || model === 'gemini-2.0-flash'
-      ? 'gemini-3.8-flash'
+      ? 'gemini-3.5-flash-lite'
       : model;
 
-  // If user didn't enter a personal key in Settings, try the secure Vercel /api/gemini proxy first
+  // By default, route through our shared Vercel /api/gemini endpoint so NO user needs an API key
   if (!apiKey.trim()) {
-    const proxyRes = await fetch(getGeminiProxyUrl(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: safeModel,
-        systemInstruction,
-        userPrompt,
-      }),
-    }).catch(() => null);
+    let proxyRes: Response | null = null;
+    try {
+      proxyRes = await fetch(getGeminiProxyUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: safeModel,
+          systemInstruction,
+          userPrompt,
+        }),
+      });
+    } catch {
+      throw new Error('Sin conexión a internet. Verifica tu señal e intenta de nuevo.');
+    }
 
-    if (proxyRes && proxyRes.ok) {
+    if (proxyRes.ok) {
       const data = (await proxyRes.json()) as { text?: string };
       if (data.text) return parseGeminiJSON<T>(data.text);
     }
-    if (proxyRes && proxyRes.status !== 404 && proxyRes.status !== 500) {
-      const errBody = await proxyRes.json().catch(() => ({}));
-      throw new Error((errBody as { error?: string }).error || `HTTP ${proxyRes.status}`);
-    }
-    throw new Error('NO_API_KEY');
+
+    const errBody = await proxyRes.json().catch(() => ({}));
+    throw new Error(
+      (errBody as { error?: string }).error ||
+        `No se pudo conectar con Chef IA (HTTP ${proxyRes.status}). Intenta de nuevo.`
+    );
   }
 
   const modelsToTry = Array.from(
-    new Set([safeModel, 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'])
+    new Set([safeModel, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'])
   );
   let lastError = 'Error desconocido al conectar con Google Gemini.';
 
@@ -91,6 +97,7 @@ async function callGeminiJSON<T>(
         generationConfig: {
           temperature: 0.7,
           responseMimeType: 'application/json',
+          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     });

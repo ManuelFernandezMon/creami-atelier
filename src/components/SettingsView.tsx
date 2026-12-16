@@ -445,87 +445,90 @@ export function SettingsView({
         {/* GEMINI FREE API */}
         <div className="surface-panel">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-            <KeyRound size={20} color="var(--accent-terracotta)" />
+            <KeyRound size={20} color="var(--accent-terracotta)" style={{ flexShrink: 0 }} />
             <h2 className="section-heading" style={{ margin: 0 }}>
-              2. Google Gemini IA (100% Gratis)
+              2. Chef IA (Google Gemini)
             </h2>
           </div>
 
-          <p style={{ marginTop: 0, color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
-            Google AI Studio ofrece un plan gratuito generoso sin tarjeta de crédito. Tu clave se guarda solo en tu dispositivo.
-          </p>
-
-          <ol style={{ margin: '0 0 16px', paddingLeft: 20, fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
-            <li>
-              Abre{' '}
-              <a
-                href="https://aistudio.google.com/apikey"
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: 'var(--accent-terracotta)', fontWeight: 600 }}
-              >
-                aistudio.google.com/apikey <ExternalLink size={12} style={{ display: 'inline' }} />
-              </a>{' '}
-              con tu cuenta de Google.
-            </li>
-            <li>Haz clic en <strong>Create API key</strong> y copia la clave generada.</li>
-            <li>Pégala aquí abajo y pulsa <strong>Probar conexión</strong>.</li>
-          </ol>
-
-          <div className="form-grid form-grid-2">
-            <div className="field">
-              <label className="field-label" htmlFor="set-gemini-key">
-                Gemini API Key
-              </label>
-              <input
-                id="set-gemini-key"
-                type="password"
-                className="input"
-                placeholder="AIzaSy..."
-                value={draft.geminiApiKey}
-                onChange={(e) => setDraft({ ...draft, geminiApiKey: e.target.value })}
-              />
-            </div>
-
-            <div className="field">
-              <label className="field-label" htmlFor="set-gemini-model">
-                Modelo gratuito
-              </label>
-              <select
-                id="set-gemini-model"
-                className="select"
-                value={draft.geminiModel}
-                onChange={(e) => setDraft({ ...draft, geminiModel: e.target.value })}
-              >
-                <option value="gemini-3.8-flash">Gemini 3.8 Flash (Recomendado)</option>
-                <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Gratis · Nuevo)</option>
-                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Ultra rápido)</option>
-              </select>
+          <div className="callout success" style={{ marginBottom: 14 }}>
+            <div>
+              <strong>Chef IA incluido y listo para usar.</strong> No necesitas sacar ni pegar ninguna clave API — funciona automáticamente para todos los usuarios.
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 14 }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleTestAI}
-              disabled={testingAI || !draft.geminiApiKey.trim()}
+          <div className="field" style={{ marginBottom: 14, maxWidth: 340 }}>
+            <label className="field-label" htmlFor="set-gemini-model">
+              Velocidad / Modelo de IA
+            </label>
+            <select
+              id="set-gemini-model"
+              className="select"
+              value={draft.geminiModel}
+              onChange={(e) => setDraft({ ...draft, geminiModel: e.target.value })}
             >
-              {testingAI ? <Loader2 size={14} className="spin" /> : null}
-              {testingAI ? 'Probando...' : 'Probar conexión'}
-            </button>
-            {aiStatus && (
-              <span
-                style={{
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  color: aiStatus.ok ? 'var(--accent-pistachio)' : 'var(--accent-berry)',
-                }}
-              >
-                {aiStatus.message}
-              </span>
-            )}
+              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Ultra rápido · Recomendado)</option>
+              <option value="gemini-3.8-flash">Gemini 3.8 Flash (Equilibrado)</option>
+              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Avanzado)</option>
+            </select>
           </div>
+
+          <details>
+            <summary style={{ cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
+              Opciones avanzadas: usar mi propia clave de Google Gemini (opcional)
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              <p style={{ marginTop: 0, color: 'var(--ink-secondary)', fontSize: '0.85rem' }}>
+                Solo si deseas usar tu propia cuota personal de{' '}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: 'var(--accent-terracotta)', fontWeight: 600 }}
+                >
+                  aistudio.google.com/apikey <ExternalLink size={12} style={{ display: 'inline' }} />
+                </a>
+                . Déjalo vacío para usar el servidor compartido de la app.
+              </p>
+
+              <div className="field" style={{ maxWidth: 420 }}>
+                <label className="field-label" htmlFor="set-gemini-key">
+                  Gemini API Key personal (opcional)
+                </label>
+                <input
+                  id="set-gemini-key"
+                  type="password"
+                  className="input"
+                  placeholder="Dejar vacío para usar la IA incluida"
+                  value={draft.geminiApiKey}
+                  onChange={(e) => setDraft({ ...draft, geminiApiKey: e.target.value })}
+                />
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleTestAI}
+                  disabled={testingAI}
+                >
+                  {testingAI ? <Loader2 size={14} className="spin" /> : null}
+                  {testingAI ? 'Probando...' : 'Probar conexión'}
+                </button>
+                {aiStatus && (
+                  <span
+                    style={{
+                      fontSize: '0.85rem',
+                      fontWeight: 600,
+                      color: aiStatus.ok ? 'var(--accent-pistachio)' : 'var(--accent-berry)',
+                    }}
+                  >
+                    {aiStatus.message}
+                  </span>
+                )}
+              </div>
+            </div>
+          </details>
         </div>
 
         {/* BACKUP & APK / PWA INFO */}

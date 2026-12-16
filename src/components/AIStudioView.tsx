@@ -6,7 +6,6 @@ import {
   Image as ImageIcon,
   Loader2,
   Scale,
-  Settings,
   Sparkles,
   Stethoscope,
   Wand2,
@@ -23,7 +22,6 @@ import { DELUXE_PROGRAMS, DIETARY_TAGS } from '../types/recipe';
 import {
   adaptRecipeToDeluxe,
   calculateMacros,
-  checkServerGeminiAvailable,
   diagnoseTexture,
   generateDeluxeRecipe,
   getDemoDiagnosis,
@@ -65,13 +63,10 @@ export function AIStudioView({
   initialPrompt,
   onClearInitialPrompt,
   onSaveRecipe,
-  onOpenSettings,
 }: AIStudioViewProps) {
   const [activeTab, setActiveTab] = useState<AIToolTab>('create');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [serverGeminiReady, setServerGeminiReady] = useState(false);
-  const [checkingServerGemini, setCheckingServerGemini] = useState(true);
   const [showImagePicker, setShowImagePicker] = useState(false);
 
   // Create state
@@ -97,13 +92,8 @@ export function AIStudioView({
   const [macroServings, setMacroServings] = useState(2);
   const [macroResult, setMacroResult] = useState<MacroEstimateResult | null>(null);
 
-  useEffect(() => {
-    checkServerGeminiAvailable()
-      .then(setServerGeminiReady)
-      .finally(() => setCheckingServerGemini(false));
-  }, []);
-
-  const hasApiKey = Boolean(settings.geminiApiKey.trim()) || serverGeminiReady;
+  // Shared Vercel /api/gemini proxy is always available for every user
+  const hasApiKey = true;
 
   useEffect(() => {
     if (initialPrompt) {
@@ -214,22 +204,10 @@ export function AIStudioView({
         <div>
           <h1 className="page-title">Chef IA · Ninja Creami Deluxe</h1>
           <p className="page-lead">
-            Impulsado por <strong>Google Gemini</strong> (plan gratuito de Google AI Studio) calibrado para vasos de 24 oz (710 ml).
+            Impulsado por <strong>Google Gemini</strong>, calibrado para vasos de 24 oz (710 ml) y listo para usar sin configurar nada.
           </p>
         </div>
       </div>
-
-      {!hasApiKey && !checkingServerGemini && (
-        <div className="callout">
-          <div>
-            <strong>Aún no has agregado tu clave gratuita de Google Gemini.</strong>{' '}
-            Puedes obtenerla gratis en 30 segundos desde Google AI Studio o probar las herramientas en modo demo.
-          </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenSettings}>
-            <Settings size={14} /> Configurar clave gratis
-          </button>
-        </div>
-      )}
 
       <div className="ai-tabs" role="tablist">
         <button

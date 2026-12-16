@@ -11,6 +11,35 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
+async function invokeGeminiModel(
+  model: string,
+  apiKey: string,
+  systemInstruction: string,
+  userPrompt: string,
+  disableThinking: boolean
+): Promise<Response> {
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.7,
+    responseMimeType: 'application/json',
+  };
+  if (disableThinking) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  return fetch(`${GEMINI_BASE}/${model}:generateContent`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig,
+    }),
+  });
+}
+
 export default async function handler(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -18,7 +47,6 @@ export default async function handler(request: Request): Promise<Response> {
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
-  // Lightweight status check so the frontend knows if server-side Gemini is configured
   if (request.method === 'GET') {
     return new Response(JSON.stringify({ configured: Boolean(apiKey) }), {
       status: 200,
@@ -35,7 +63,7 @@ export default async function handler(request: Request): Promise<Response> {
 
   if (!apiKey) {
     return new Response(
-      JSON.stringify({ error: 'GEMINI_API_KEY no está configurada en las variables de entorno de Vercel.' }),
+      JSON.stringify({ error: 'GEMINI_API_KEY no está configurada en Vercel.' }),
       { status: 500, headers: CORS_HEADERS }
     );
   }
@@ -47,39 +75,44 @@ export default async function handler(request: Request): Promise<Response> {
       userPrompt?: string;
     };
 
-    const safeModel =
-      !body.model || body.model === 'gemini-2.5-flash' || body.model === 'gemini-2.0-flash'
-        ? 'gemini-3.8-flash'
-        : body.model;
+    const retired = new Set(['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']);
+    const requested = !body.model || retired.has(body.model) ? 'gemini-3.5-flash-lite' : body.model;
     const modelsToTry = Array.from(
-      new Set([safeModel, 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'])
+      new Set([requested, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'])
     );
+
     let lastError = 'Error al conectar con Google Gemini.';
     let lastStatus = 502;
 
     for (const currentModel of modelsToTry) {
-      const endpoint = `${GEMINI_BASE}/${currentModel}:generateContent`;
-      const upstream = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: body.systemInstruction || '' }] },
-          contents: [{ role: 'user', parts: [{ text: body.userPrompt || '' }] }],
-          generationConfig: {
-            temperature: 0.7,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
+      // Disable thinking budget first for ultra-fast ~1-2s responses
+      let upstream = await invokeGeminiModel(
+        currentModel,
+        apiKey,
+        body.systemInstruction || '',
+        body.userPrompt || '',
+        true
+      );
+
+      // If a model rejects thinkingConfig with 400, retry without it
+      if (upstream.status === 400) {
+        const errCheck = await upstream.clone().text();
+        if (/thinking/i.test(errCheck)) {
+          upstream = await invokeGeminiModel(
+            currentModel,
+            apiKey,
+            body.systemInstruction || '',
+            body.userPrompt || '',
+            false
+          );
+        }
+      }
 
       if (!upstream.ok) {
         const errBody = await upstream.json().catch(() => ({}));
         lastError = errBody?.error?.message || `HTTP ${upstream.status}`;
         lastStatus = upstream.status;
-        if (upstream.status === 404 || upstream.status === 503) {
+        if (upstream.status === 404 || upstream.status === 503 || upstream.status === 429) {
           continue;
         }
         return new Response(JSON.stringify({ error: lastError }), {

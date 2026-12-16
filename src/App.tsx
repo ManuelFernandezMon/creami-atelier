@@ -30,7 +30,7 @@ import {
   syncAllWithCloud,
   type CloudUser,
 } from './services/storageService';
-import { calculateMacros, getDemoMacros } from './services/geminiService';
+import { calculateMacros } from './services/geminiService';
 import {
   checkGitHubReleaseUpdate,
   isNativeAndroid,
@@ -300,10 +300,13 @@ export function App() {
 
   const handleEstimateMacrosForEditor = async (ingredientsText: string, servings: number) => {
     try {
-      const res = settings.geminiApiKey.trim()
-        ? await calculateMacros(settings.geminiApiKey, settings.geminiModel, ingredientsText, servings)
-        : getDemoMacros(servings);
-      showToast(settings.geminiApiKey.trim() ? 'Macros estimados con Gemini IA' : 'Macros estimados (modo demo)');
+      const res = await calculateMacros(
+        settings.geminiApiKey,
+        settings.geminiModel,
+        ingredientsText,
+        servings
+      );
+      showToast('Macros estimados con Gemini IA');
       return res.totalPint;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error al estimar macros');
@@ -315,16 +318,19 @@ export function App() {
     const lines = recipe.ingredients.map((i) => `${i.amount} ${i.unit} ${i.item}`).join('\n');
     setIsCalculatingMacros(true);
     try {
-      const res = settings.geminiApiKey.trim()
-        ? await calculateMacros(settings.geminiApiKey, settings.geminiModel, lines, recipe.servings)
-        : getDemoMacros(recipe.servings);
+      const res = await calculateMacros(
+        settings.geminiApiKey,
+        settings.geminiModel,
+        lines,
+        recipe.servings
+      );
       const updated: Recipe = {
         ...recipe,
         macros: res.totalPint,
         updatedAt: new Date().toISOString(),
       };
       setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      showToast(settings.geminiApiKey.trim() ? 'Macros actualizados con Gemini IA' : 'Macros actualizados (modo demo)');
+      showToast('Macros actualizados con Gemini IA');
       syncSingleRecipe(updated);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error al recalcular macros');
