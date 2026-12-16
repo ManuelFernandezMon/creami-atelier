@@ -2,6 +2,7 @@ import type {
   DeluxeProgram,
   MacroEstimateResult,
   Recipe,
+  RecipeComplexity,
   TextureDiagnosis,
 } from '../types/recipe';
 import { DELUXE_PROGRAMS } from '../types/recipe';
@@ -195,9 +196,33 @@ async function normalizeGeneratedRecipe(raw: Record<string, unknown>): Promise<R
 export interface GenerateRecipeOptions {
   prompt: string;
   program?: DeluxeProgram | 'Auto';
+  complexity?: RecipeComplexity;
   dietaryGoals: string[];
   maxCalories?: string;
   minProtein?: string;
+}
+
+function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): string {
+  if (complexity === 'simple') {
+    return [
+      'NIVEL DE COMPLEJIDAD: BÁSICO / FÁCIL (MUY IMPORTANTE):',
+      '- Usa SOLO entre 3 y 5 ingredientes comunes de cualquier supermercado (ej. leche, yogurt, fruta, proteína, cacao, vainilla, miel/endulzante).',
+      '- PROHIBIDO usar ingredientes raros o difíciles de conseguir (nada de goma xantana, goma guar, inulina, dextrosa, leche en polvo, yemas temperadas ni cocción al fuego).',
+      '- Máximo 3 o 4 pasos súper cortos y directos (mezclar, congelar 24h, procesar).',
+    ].join('\n');
+  }
+  if (complexity === 'gourmet') {
+    return [
+      'NIVEL DE COMPLEJIDAD: GOURMET / HELADERÍA ARTESANAL:',
+      '- Puedes usar técnicas de heladería (infusiones, pastas puras de frutos secos, leche en polvo, estabilizantes precisos, salsas/remolinos o cocción suave si mejora la textura).',
+      '- Incluye detalles de temperatura, emulsión y mix-ins artesanales para un resultado de heladería.',
+    ].join('\n');
+  }
+  return [
+    'NIVEL DE COMPLEJIDAD: INTERMEDIO / CASERO:',
+    '- Usa entre 5 y 7 ingredientes accesibles (puedes incluir pudín instantáneo o queso crema para más cremosidad y 1 o 2 mix-ins).',
+    '- Sin cocción complicada, preparación rápida en licuadora en 4 o 5 pasos claros.',
+  ].join('\n');
 }
 
 export async function generateDeluxeRecipe(
@@ -205,7 +230,8 @@ export async function generateDeluxeRecipe(
   model: string,
   options: GenerateRecipeOptions
 ): Promise<Recipe> {
-  const system = `Eres un maestro heladero y experto en ciencia de alimentos especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso. ${RECIPE_JSON_SCHEMA_NOTE}`;
+  const complexityRule = getComplexityInstruction(options.complexity || 'simple');
+  const system = `Eres un maestro heladero especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso. Respeta estrictamente el nivel de complejidad solicitado.\n${complexityRule}\n${RECIPE_JSON_SCHEMA_NOTE}`;
   const userPrompt = [
     `Solicitud del usuario: ${options.prompt}`,
     options.program && options.program !== 'Auto' ? `Programa preferido: ${options.program}` : 'Elige el mejor programa Deluxe.',
@@ -223,9 +249,11 @@ export async function generateDeluxeRecipe(
 export async function adaptRecipeToDeluxe(
   apiKey: string,
   model: string,
-  rawRecipeText: string
+  rawRecipeText: string,
+  complexity: RecipeComplexity = 'simple'
 ): Promise<Recipe> {
-  const system = `Eres un experto en adaptar recetas tradicionales de helado o recetas de Ninja Creami estándar (16 oz) a la Ninja Creami Deluxe (24 oz / 710 ml). Mantienes el sabor original, escalas las cantidades exactamente para el vaso de 24 oz (1.5x si venía de 16 oz), eliges el programa Deluxe correcto y ajustas los estabilizantes/azúcares para que la textura sea perfecta. ${RECIPE_JSON_SCHEMA_NOTE}`;
+  const complexityRule = getComplexityInstruction(complexity);
+  const system = `Eres un experto en adaptar recetas tradicionales de helado o recetas de Ninja Creami estándar (16 oz) a la Ninja Creami Deluxe (24 oz / 710 ml). Mantienes el sabor original, escalas las cantidades para el vaso de 24 oz (1.5x si venía de 16 oz), eliges el programa Deluxe correcto y ajustas la preparación al nivel de complejidad elegido.\n${complexityRule}\n${RECIPE_JSON_SCHEMA_NOTE}`;
   const userPrompt = `Adapta la siguiente receta a un vaso Ninja Creami Deluxe de 24 oz (710 ml) y explica en "notes" qué ajustes hiciste:\n\n${rawRecipeText}`;
 
   const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);

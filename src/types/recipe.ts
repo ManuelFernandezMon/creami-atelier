@@ -12,6 +12,8 @@ export type DeluxeProgram =
 
 export type SpinMode = 'Full' | 'Top' | 'Bottom';
 
+export type RecipeComplexity = 'simple' | 'intermediate' | 'gourmet';
+
 export interface Ingredient {
   id: string;
   amount: string;

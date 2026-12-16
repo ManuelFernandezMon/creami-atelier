@@ -16,6 +16,7 @@ import type {
   DeluxeProgram,
   MacroEstimateResult,
   Recipe,
+  RecipeComplexity,
   TextureDiagnosis,
 } from '../types/recipe';
 import { DELUXE_PROGRAMS, DIETARY_TAGS } from '../types/recipe';
@@ -32,6 +33,16 @@ import {
 import { ImagePickerModal } from './ImagePickerModal';
 
 type AIToolTab = 'create' | 'adapt' | 'texture' | 'macros';
+
+const COMPLEXITY_OPTIONS: Array<{
+  value: RecipeComplexity;
+  label: string;
+  desc: string;
+}> = [
+  { value: 'simple', label: 'Básico', desc: '3–5 ing. comunes' },
+  { value: 'intermediate', label: 'Intermedio', desc: '5–7 ing. + mix-ins' },
+  { value: 'gourmet', label: 'Gourmet', desc: 'Estilo heladería' },
+];
 
 interface AIStudioViewProps {
   settings: AppSettings;
@@ -66,6 +77,7 @@ export function AIStudioView({
   // Create state
   const [prompt, setPrompt] = useState('');
   const [preferredProgram, setPreferredProgram] = useState<DeluxeProgram | 'Auto'>('Auto');
+  const [complexity, setComplexity] = useState<RecipeComplexity>('simple');
   const [dietGoals, setDietGoals] = useState<string[]>(['Alto en Proteína']);
   const [maxCalories, setMaxCalories] = useState('');
   const [minProtein, setMinProtein] = useState('');
@@ -119,6 +131,7 @@ export function AIStudioView({
         : await generateDeluxeRecipe(settings.geminiApiKey, settings.geminiModel, {
             prompt,
             program: preferredProgram,
+            complexity,
             dietaryGoals: dietGoals,
             maxCalories,
             minProtein,
@@ -143,7 +156,7 @@ export function AIStudioView({
     try {
       const result = demoMode
         ? getDemoRecipe(rawRecipe)
-        : await adaptRecipeToDeluxe(settings.geminiApiKey, settings.geminiModel, rawRecipe);
+        : await adaptRecipeToDeluxe(settings.geminiApiKey, settings.geminiModel, rawRecipe, complexity);
       setGeneratedRecipe(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo adaptar la receta.';
@@ -357,6 +370,26 @@ export function AIStudioView({
             </div>
 
             <div className="field">
+              <span className="field-label">Nivel de complejidad</span>
+              <div className="form-grid form-grid-3" style={{ gap: 8 }}>
+                {COMPLEXITY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`ai-tab-card ${complexity === opt.value ? 'active' : ''}`}
+                    style={{ padding: '10px 12px', justifyContent: 'center', textAlign: 'center' }}
+                    onClick={() => setComplexity(opt.value)}
+                  >
+                    <div>
+                      <div className="ai-tab-title">{opt.label}</div>
+                      <div className="ai-tab-sub">{opt.desc}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field">
               <span className="field-label">Preferencias</span>
               <div className="tag-row">
                 {DIETARY_TAGS.map((tag) => (
@@ -413,6 +446,26 @@ export function AIStudioView({
                 value={rawRecipe}
                 onChange={(e) => setRawRecipe(e.target.value)}
               />
+            </div>
+
+            <div className="field">
+              <span className="field-label">Nivel de complejidad deseado</span>
+              <div className="form-grid form-grid-3" style={{ gap: 8 }}>
+                {COMPLEXITY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`ai-tab-card ${complexity === opt.value ? 'active' : ''}`}
+                    style={{ padding: '10px 12px', justifyContent: 'center', textAlign: 'center' }}
+                    onClick={() => setComplexity(opt.value)}
+                  >
+                    <div>
+                      <div className="ai-tab-title">{opt.label}</div>
+                      <div className="ai-tab-sub">{opt.desc}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
