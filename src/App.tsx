@@ -3,6 +3,7 @@ import {
   BookOpen,
   CloudOff,
   Compass,
+  Dices,
   Heart,
   LogIn,
   Plus,
@@ -508,13 +509,22 @@ export function App() {
                   {recipes.length} {recipes.length === 1 ? 'receta guardada' : 'recetas guardadas'} para vasos de 24 oz (710 ml). Busca por sabor, ingrediente o programa.
                 </p>
               </div>
-              <button
-                type="button"
-                className="btn btn-accent"
-                onClick={() => setActiveTab('ai')}
-              >
-                <Sparkles size={16} /> Crear con Chef IA
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setActiveTab('ai')}
+                >
+                  <Dices size={16} /> Random
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-accent"
+                  onClick={() => setActiveTab('ai')}
+                >
+                  <Sparkles size={16} /> Crear con Chef IA
+                </button>
+              </div>
             </div>
 
             <div className="toolbar">
@@ -734,6 +744,7 @@ export function App() {
         {activeTab === 'ai' && (
           <AIStudioView
             settings={settings}
+            existingRecipeTitles={recipes.map((r) => r.title)}
             initialPrompt={aiInitialPrompt}
             onClearInitialPrompt={() => setAiInitialPrompt(undefined)}
             onSaveRecipe={handleSaveRecipe}

@@ -3,6 +3,7 @@ import {
   BookmarkPlus,
   Calculator,
   CheckCircle2,
+  Dices,
   ExternalLink,
   Image as ImageIcon,
   Loader2,
@@ -26,10 +27,13 @@ import {
   calculateMacros,
   diagnoseTexture,
   generateDeluxeRecipe,
+  generateRandomDeluxeRecipe,
   getDemoDiagnosis,
   getDemoMacros,
   getDemoRecipe,
   importRecipeFromTikTok,
+  RANDOM_RECIPE_STYLES,
+  type RandomRecipeStyle,
 } from '../services/geminiService';
 import { ImagePickerModal } from './ImagePickerModal';
 
@@ -47,6 +51,7 @@ const COMPLEXITY_OPTIONS: Array<{
 
 interface AIStudioViewProps {
   settings: AppSettings;
+  existingRecipeTitles?: string[];
   initialPrompt?: string;
   onClearInitialPrompt?: () => void;
   onSaveRecipe: (recipe: Recipe) => void;
@@ -63,6 +68,7 @@ const SYMPTOMS = [
 
 export function AIStudioView({
   settings,
+  existingRecipeTitles = [],
   initialPrompt,
   onClearInitialPrompt,
   onSaveRecipe,
@@ -76,6 +82,7 @@ export function AIStudioView({
   const [prompt, setPrompt] = useState('');
   const [preferredProgram, setPreferredProgram] = useState<DeluxeProgram | 'Auto'>('Auto');
   const [complexity, setComplexity] = useState<RecipeComplexity>('simple');
+  const [randomStyle, setRandomStyle] = useState<RandomRecipeStyle>('any');
   const [dietGoals, setDietGoals] = useState<string[]>(['Alto en Proteína']);
   const [maxCalories, setMaxCalories] = useState('');
   const [minProtein, setMinProtein] = useState('');
@@ -143,6 +150,28 @@ export function AIStudioView({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo generar la receta.';
       setError(msg === 'NO_API_KEY' ? 'Configura tu clave gratuita de Google Gemini en Ajustes o prueba el modo demo.' : msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRandomGenerate = async () => {
+    setError(null);
+    setSavedNotice(false);
+    setTiktokInfo(null);
+    setLoading(true);
+    try {
+      const result = await generateRandomDeluxeRecipe(settings.geminiApiKey, settings.geminiModel, {
+        style: randomStyle,
+        complexity,
+        maxCalories,
+        minProtein,
+        excludeTitles: existingRecipeTitles,
+      });
+      setGeneratedRecipe(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo generar la receta aleatoria.';
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -339,6 +368,54 @@ export function AIStudioView({
       {/* TAB 1: CREATE RECIPE */}
       {activeTab === 'create' && (
         <div className="surface-panel">
+          {/* RANDOM RECIPE GENERATOR STRIP */}
+          <div
+            style={{
+              padding: '14px 16px',
+              background: 'var(--bg-linen)',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-subtle)',
+              marginBottom: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: '0.96rem' }}>
+                  <Dices size={17} color="var(--accent-terracotta)" />
+                  Receta Random
+                </div>
+                <span style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
+                  Elige el estilo y pulsa <strong>Random</strong> para sorprenderte con una receta nueva de 24 oz.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleRandomGenerate}
+                disabled={loading || !hasApiKey}
+              >
+                {loading ? <Loader2 size={15} className="spin" /> : <Dices size={15} />}
+                {loading ? 'Creando...' : 'Random'}
+              </button>
+            </div>
+
+            <div className="tag-row" role="group" aria-label="Estilo de receta random">
+              {RANDOM_RECIPE_STYLES.map((styleOpt) => (
+                <button
+                  key={styleOpt.value}
+                  type="button"
+                  className={`chip ${randomStyle === styleOpt.value ? 'active' : ''}`}
+                  onClick={() => setRandomStyle(styleOpt.value)}
+                >
+                  {styleOpt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="form-grid">
             <div className="field">
               <label className="field-label" htmlFor="ai-prompt">
@@ -679,15 +756,28 @@ export function AIStudioView({
                 {generatedRecipe.subtitle}
               </p>
             </div>
-            <button
-              type="button"
-              className={`btn ${savedNotice ? 'btn-secondary' : 'btn-primary'}`}
-              onClick={handleSaveGenerated}
-              disabled={savedNotice}
-            >
-              {savedNotice ? <CheckCircle2 size={16} /> : <BookmarkPlus size={16} />}
-              {savedNotice ? 'Guardada en tu recetario' : 'Guardar en mi Recetario'}
-            </button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {activeTab === 'create' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleRandomGenerate}
+                  disabled={loading}
+                >
+                  {loading ? <Loader2 size={15} className="spin" /> : <Dices size={15} />}
+                  Otro Random
+                </button>
+              )}
+              <button
+                type="button"
+                className={`btn ${savedNotice ? 'btn-secondary' : 'btn-primary'}`}
+                onClick={handleSaveGenerated}
+                disabled={savedNotice}
+              >
+                {savedNotice ? <CheckCircle2 size={16} /> : <BookmarkPlus size={16} />}
+                {savedNotice ? 'Guardada en tu recetario' : 'Guardar en mi Recetario'}
+              </button>
+            </div>
           </div>
 
           <div className="detail-columns">

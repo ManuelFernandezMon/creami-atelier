@@ -277,6 +277,128 @@ export async function generateDeluxeRecipe(
   return normalizeGeneratedRecipe(raw);
 }
 
+export type RandomRecipeStyle =
+  | 'any'
+  | 'ice-cream'
+  | 'healthy'
+  | 'sorbet'
+  | 'fruity'
+  | 'gelato'
+  | 'chocolate'
+  | 'coffee'
+  | 'frozen-yogurt'
+  | 'slushi';
+
+export const RANDOM_RECIPE_STYLES: Array<{
+  value: RandomRecipeStyle;
+  label: string;
+  programHint: string;
+  promptHint: string;
+}> = [
+  {
+    value: 'any',
+    label: 'Cualquiera',
+    programHint: 'Elige libremente el mejor programa Deluxe.',
+    promptHint: 'Sorpréndeme con un sabor creativo, delicioso y original para Ninja Creami Deluxe.',
+  },
+  {
+    value: 'ice-cream',
+    label: 'Ice Cream',
+    programHint: 'Usa el programa Ice Cream.',
+    promptHint: 'Un helado cremoso estilo heladería clásica con sabor irresistible y textura súper suave.',
+  },
+  {
+    value: 'healthy',
+    label: 'Saludable / Proteico',
+    programHint: 'Usa Lite Ice Cream o Frozen Yogurt.',
+    promptHint: 'Un helado saludable alto en proteína (30g+), bajo en calorías y sin azúcar añadida, pero ultra cremoso.',
+  },
+  {
+    value: 'sorbet',
+    label: 'Sorbete',
+    programHint: 'Usa el programa Sorbet.',
+    promptHint: 'Un sorbete 100% frutal, vibrante y refrescante (sin lácteos) con fruta natural.',
+  },
+  {
+    value: 'fruity',
+    label: 'Frutal',
+    programHint: 'Usa Sorbet, Lite Ice Cream, Frozen Yogurt o Ice Cream según convenga.',
+    promptHint: 'Una receta protagonista de fruta fresca o tropical (combinación de frutas o fruta con crema/yogurt).',
+  },
+  {
+    value: 'gelato',
+    label: 'Gelato',
+    programHint: 'Usa el programa Gelato.',
+    promptHint: 'Un gelato italiano denso, sedoso y lleno de sabor auténtico.',
+  },
+  {
+    value: 'chocolate',
+    label: 'Chocolate / Dulce',
+    programHint: 'Usa Ice Cream, Lite Ice Cream o Gelato.',
+    promptHint: 'Un helado indulgente con chocolate, galletas, caramelo, mantequilla de maní o brownie.',
+  },
+  {
+    value: 'coffee',
+    label: 'Café / Matcha',
+    programHint: 'Usa Creamiccino, Gelato o Ice Cream.',
+    promptHint: 'Una receta inspirada en cafetería (espresso, latte, mocha, chai, matcha o tiramisú).',
+  },
+  {
+    value: 'frozen-yogurt',
+    label: 'Frozen Yogurt',
+    programHint: 'Usa el programa Frozen Yogurt.',
+    promptHint: 'Un yogurt helado cremoso y ligero con toque ácido equilibrado y toppings deliciosos.',
+  },
+  {
+    value: 'slushi',
+    label: 'Slushi / Bebible',
+    programHint: 'Usa Slushi, Frozen Drink o Italian Ice.',
+    promptHint: 'Una bebida helada refrescante tipo Slushi, frappé o raspado italiano para el vaso Deluxe.',
+  },
+];
+
+export interface RandomRecipeOptions {
+  style: RandomRecipeStyle;
+  complexity?: RecipeComplexity;
+  maxCalories?: string;
+  minProtein?: string;
+  excludeTitles?: string[];
+}
+
+export async function generateRandomDeluxeRecipe(
+  apiKey: string,
+  model: string,
+  options: RandomRecipeOptions
+): Promise<Recipe> {
+  const styleInfo =
+    RANDOM_RECIPE_STYLES.find((s) => s.value === options.style) || RANDOM_RECIPE_STYLES[0];
+  const complexityRule = getComplexityInstruction(options.complexity || 'simple');
+  const randomSeed = Math.floor(Math.random() * 100000);
+  const avoidList = (options.excludeTitles || []).slice(0, 15);
+
+  const system = `Eres un maestro heladero creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
+Tu misión es inventar UNA receta aleatoria, original y deliciosa que encaje perfectamente con el estilo elegido y respete estrictamente el nivel de complejidad.
+Varía siempre los sabores para no repetir ideas típicas (semilla creativa #${randomSeed}).
+${complexityRule}
+${RECIPE_JSON_SCHEMA_NOTE}`;
+
+  const userPrompt = [
+    `Estilo elegido: ${styleInfo.label}`,
+    `Dirección creativa: ${styleInfo.promptHint}`,
+    styleInfo.programHint,
+    options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
+    options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
+    avoidList.length > 0
+      ? `NO repitas ninguna de estas recetas que el usuario ya tiene: ${avoidList.join(', ')}.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
+  return normalizeGeneratedRecipe(raw);
+}
+
 export async function adaptRecipeToDeluxe(
   apiKey: string,
   model: string,
