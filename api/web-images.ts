@@ -90,7 +90,7 @@ async function searchGoogleCustomSearch(
 async function searchWikimediaCommons(q: string): Promise<WebImageResult[]> {
   const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
     q
-  )}&gsrlimit=18&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json`;
+  )}&gsrlimit=18&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=640&format=json&origin=*`;
 
   const upstream = await fetch(url, {
     headers: {
