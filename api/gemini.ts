@@ -3,7 +3,6 @@ export const config = {
 };
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-const PER_ATTEMPT_TIMEOUT_MS = 10000;
 
 async function fetchWithTimeout(
   url: string,
@@ -35,6 +34,8 @@ async function invokeGeminiModel(
     generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
   }
 
+  const timeoutMs = model.includes('lite') ? 12000 : 18000;
+
   return fetchWithTimeout(
     `${GEMINI_BASE}/${model}:generateContent`,
     {
@@ -49,7 +50,7 @@ async function invokeGeminiModel(
         generationConfig,
       }),
     },
-    PER_ATTEMPT_TIMEOUT_MS
+    timeoutMs
   );
 }
 
