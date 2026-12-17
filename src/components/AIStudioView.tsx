@@ -3,11 +3,13 @@ import {
   BookmarkPlus,
   Calculator,
   CheckCircle2,
+  ExternalLink,
   Image as ImageIcon,
   Loader2,
   Scale,
   Sparkles,
   Stethoscope,
+  Video,
   Wand2,
 } from 'lucide-react';
 import type {
@@ -27,10 +29,11 @@ import {
   getDemoDiagnosis,
   getDemoMacros,
   getDemoRecipe,
+  importRecipeFromTikTok,
 } from '../services/geminiService';
 import { ImagePickerModal } from './ImagePickerModal';
 
-type AIToolTab = 'create' | 'adapt' | 'texture' | 'macros';
+type AIToolTab = 'create' | 'adapt' | 'tiktok' | 'texture' | 'macros';
 
 const COMPLEXITY_OPTIONS: Array<{
   value: RecipeComplexity;
@@ -82,6 +85,15 @@ export function AIStudioView({
   // Adapt state
   const [rawRecipe, setRawRecipe] = useState('');
 
+  // TikTok import state
+  const [tiktokUrl, setTiktokUrl] = useState('');
+  const [scaleToDeluxe, setScaleToDeluxe] = useState(true);
+  const [tiktokInfo, setTiktokInfo] = useState<{
+    author: string;
+    originalUrl: string;
+    analysisMode: 'video' | 'audio' | 'caption';
+  } | null>(null);
+
   // Texture state
   const [symptom, setSymptom] = useState(SYMPTOMS[0]);
   const [textureDetails, setTextureDetails] = useState('');
@@ -114,6 +126,7 @@ export function AIStudioView({
     }
     setError(null);
     setSavedNotice(false);
+    setTiktokInfo(null);
     setLoading(true);
     try {
       const result = demoMode
@@ -142,6 +155,7 @@ export function AIStudioView({
     }
     setError(null);
     setSavedNotice(false);
+    setTiktokInfo(null);
     setLoading(true);
     try {
       const result = demoMode
@@ -151,6 +165,30 @@ export function AIStudioView({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo adaptar la receta.';
       setError(msg === 'NO_API_KEY' ? 'Configura tu clave gratuita de Google Gemini en Ajustes o prueba el modo demo.' : msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleImportTikTok = async () => {
+    if (!tiktokUrl.trim()) {
+      setError('Pega el enlace de un video de TikTok (ej. https://vm.tiktok.com/...).');
+      return;
+    }
+    setError(null);
+    setSavedNotice(false);
+    setTiktokInfo(null);
+    setLoading(true);
+    try {
+      const res = await importRecipeFromTikTok(tiktokUrl, settings.geminiModel, scaleToDeluxe);
+      setGeneratedRecipe(res.recipe);
+      setTiktokInfo({
+        author: res.author,
+        originalUrl: res.originalUrl,
+        analysisMode: res.analysisMode,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo importar la receta desde TikTok.');
     } finally {
       setLoading(false);
     }
@@ -275,6 +313,23 @@ export function AIStudioView({
           <div>
             <div className="ai-tab-title">Calcular Macros</div>
             <div className="ai-tab-sub">Calorías, proteína y swaps</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'tiktok'}
+          className={`ai-tab-card span-mobile-2 ${activeTab === 'tiktok' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('tiktok');
+            setError(null);
+          }}
+        >
+          <Video size={20} />
+          <div>
+            <div className="ai-tab-title">Importar TikTok</div>
+            <div className="ai-tab-sub">Pega un link y copia la receta</div>
           </div>
         </button>
       </div>
@@ -471,8 +526,102 @@ export function AIStudioView({
         </div>
       )}
 
-      {/* GENERATED OR ADAPTED RECIPE PREVIEW */}
-      {(activeTab === 'create' || activeTab === 'adapt') && generatedRecipe && (
+      {/* TAB: IMPORT FROM TIKTOK */}
+      {activeTab === 'tiktok' && (
+        <div className="surface-panel">
+          <div className="form-grid">
+            <div className="field">
+              <label className="field-label" htmlFor="ai-tiktok-url">
+                Pega el enlace del video de TikTok
+              </label>
+              <input
+                id="ai-tiktok-url"
+                type="url"
+                className="input"
+                placeholder="https://vm.tiktok.com/... o https://www.tiktok.com/@usuario/video/..."
+                value={tiktokUrl}
+                onChange={(e) => setTiktokUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleImportTikTok();
+                  }
+                }}
+              />
+              <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+                Gemini analiza el <strong>video, audio y descripción</strong> para replicar exactamente los ingredientes y pasos, incluso si no están escritos en el texto.
+              </span>
+            </div>
+
+            <div className="field">
+              <span className="field-label">Tamaño del vaso</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`chip ${scaleToDeluxe ? 'active' : ''}`}
+                  onClick={() => setScaleToDeluxe(true)}
+                >
+                  Escalar a Deluxe 24 oz (Recomendado)
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${!scaleToDeluxe ? 'active' : ''}`}
+                  onClick={() => setScaleToDeluxe(false)}
+                >
+                  Cantidades exactas del video
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={handleImportTikTok}
+                disabled={loading}
+              >
+                {loading ? <Loader2 size={16} className="spin" /> : <Video size={16} />}
+                {loading ? 'Viendo el TikTok y extrayendo receta...' : 'Imitar receta de TikTok'}
+              </button>
+            </div>
+
+            {tiktokInfo && (
+              <div className="callout success" style={{ marginBottom: 0 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, width: '100%' }}>
+                  <span>
+                    Receta extraída de <strong>@{tiktokInfo.author}</strong> (analizada por{' '}
+                    <strong>
+                      {tiktokInfo.analysisMode === 'video'
+                        ? 'video + audio'
+                        : tiktokInfo.analysisMode === 'audio'
+                        ? 'audio + descripción'
+                        : 'descripción'}
+                    </strong>
+                    ).
+                  </span>
+                  <a
+                    href={tiktokInfo.originalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      color: 'var(--accent-pistachio)',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    Abrir TikTok <ExternalLink size={13} />
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* GENERATED, ADAPTED OR TIKTOK RECIPE PREVIEW */}
+      {(activeTab === 'create' || activeTab === 'adapt' || activeTab === 'tiktok') && generatedRecipe && (
         <div className="surface-panel" style={{ marginTop: 22 }}>
           {generatedRecipe.imageUrl && (
             <div className="detail-hero" style={{ height: 220, marginBottom: 16 }}>

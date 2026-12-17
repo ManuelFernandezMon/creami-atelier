@@ -18,6 +18,10 @@ function getGeminiProxyUrl(): string {
   return isNativeAndroid() ? `${REMOTE_API_BASE}/api/gemini` : '/api/gemini';
 }
 
+function getTikTokRecipeProxyUrl(): string {
+  return isNativeAndroid() ? `${REMOTE_API_BASE}/api/tiktok-recipe` : '/api/tiktok-recipe';
+}
+
 export async function checkServerGeminiAvailable(): Promise<boolean> {
   try {
     const res = await fetch(getGeminiProxyUrl(), { method: 'GET' });
@@ -285,6 +289,71 @@ export async function adaptRecipeToDeluxe(
 
   const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
   return normalizeGeneratedRecipe(raw);
+}
+
+export interface TikTokImportResult {
+  recipe: Recipe;
+  author: string;
+  originalUrl: string;
+  analysisMode: 'video' | 'audio' | 'caption';
+}
+
+export async function importRecipeFromTikTok(
+  tiktokUrl: string,
+  model: string,
+  scaleToDeluxe = true
+): Promise<TikTokImportResult> {
+  const safeModel =
+    !model || model === 'gemini-2.5-flash' || model === 'gemini-2.0-flash'
+      ? 'gemini-3.5-flash-lite'
+      : model;
+
+  let response: Response;
+  try {
+    response = await fetch(getTikTokRecipeProxyUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: tiktokUrl.trim(),
+        model: safeModel,
+        scaleToDeluxe,
+      }),
+    });
+  } catch {
+    throw new Error('Sin conexión a internet. Verifica tu señal e intenta de nuevo.');
+  }
+
+  const data = (await response.json().catch(() => ({}))) as {
+    recipe?: Record<string, unknown>;
+    error?: string;
+    tiktokMeta?: {
+      author?: string;
+      originalUrl?: string;
+      analysisMode?: 'video' | 'audio' | 'caption';
+    };
+  };
+
+  if (!response.ok || !data.recipe) {
+    throw new Error(
+      data.error || `No se pudo importar el TikTok (HTTP ${response.status}). Intenta con otro enlace.`
+    );
+  }
+
+  const normalized = await normalizeGeneratedRecipe(data.recipe);
+  const originalUrl = data.tiktokMeta?.originalUrl || tiktokUrl.trim();
+  const recipe: Recipe = {
+    ...normalized,
+    source: 'tiktok',
+    sourceUrl: originalUrl,
+    tags: Array.from(new Set(['TikTok', ...normalized.tags])),
+  };
+
+  return {
+    recipe,
+    author: data.tiktokMeta?.author || 'TikTok',
+    originalUrl,
+    analysisMode: data.tiktokMeta?.analysisMode || 'caption',
+  };
 }
 
 export async function diagnoseTexture(

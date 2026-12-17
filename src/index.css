@@ -963,9 +963,17 @@ code {
   margin-bottom: 22px;
 }
 
+.ai-tab-card.span-mobile-2 {
+  grid-column: 1 / -1;
+}
+
 @media (min-width: 720px) {
   .ai-tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .ai-tab-card.span-mobile-2 {
+    grid-column: auto;
   }
 }
 

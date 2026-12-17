@@ -3,6 +3,7 @@ import {
   Check,
   Clock,
   Edit3,
+  ExternalLink,
   Heart,
   Image as ImageIcon,
   RefreshCw,
@@ -178,6 +179,17 @@ export function RecipeDetailModal({
                   </span>
                 ))}
               </div>
+              {recipe.sourceUrl && (
+                <a
+                  href={recipe.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-secondary btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <ExternalLink size={14} /> Ver video original en TikTok
+                </a>
+              )}
             </div>
           </div>
 

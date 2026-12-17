@@ -48,7 +48,8 @@ export interface Recipe {
   isFavorite: boolean;
   notes?: string;
   imageUrl?: string;
-  source: 'curated' | 'user' | 'ai';
+  sourceUrl?: string;
+  source: 'curated' | 'user' | 'ai' | 'tiktok';
   createdAt: string;
   updatedAt: string;
 }
