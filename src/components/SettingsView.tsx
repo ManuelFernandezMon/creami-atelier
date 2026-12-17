@@ -180,7 +180,10 @@ export function SettingsView({
     <section aria-label="Ajustes, Cuenta, IA gratuita y nube">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Ajustes &amp; Cuenta</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h1 className="page-title" style={{ margin: 0 }}>Ajustes &amp; Cuenta</h1>
+            <span className="mini-tag" style={{ fontWeight: 700 }}>v{APP_VERSION}</span>
+          </div>
           <p className="page-lead">
             Inicia sesión para guardar tus recetas de forma privada en la nube y conecta Google Gemini IA gratis.
           </p>
@@ -559,6 +562,9 @@ export function SettingsView({
               </div>
               <span className="mini-tag">v{APP_VERSION}</span>
             </div>
+            <p style={{ margin: '0 0 8px', fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
+              <strong>Versión instalada:</strong> v{APP_VERSION}
+            </p>
             <p style={{ margin: '0 0 10px', fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
               La app detecta automáticamente nuevas versiones en Vercel (PWA) y en GitHub Releases (APK Android) con un banner de actualización.
             </p>

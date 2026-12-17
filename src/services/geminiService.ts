@@ -38,6 +38,38 @@ function parseGeminiJSON<T>(text: string): T {
   }
 }
 
+async function callSharedGeminiProxy<T>(
+  safeModel: string,
+  systemInstruction: string,
+  userPrompt: string
+): Promise<T> {
+  let proxyRes: Response | null = null;
+  try {
+    proxyRes = await fetch(getGeminiProxyUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: safeModel,
+        systemInstruction,
+        userPrompt,
+      }),
+    });
+  } catch {
+    throw new Error('Sin conexión a internet. Verifica tu señal e intenta de nuevo.');
+  }
+
+  if (proxyRes.ok) {
+    const data = (await proxyRes.json()) as { text?: string };
+    if (data.text) return parseGeminiJSON<T>(data.text);
+  }
+
+  const errBody = await proxyRes.json().catch(() => ({}));
+  throw new Error(
+    (errBody as { error?: string }).error ||
+      `No se pudo conectar con Chef IA (HTTP ${proxyRes.status}). Intenta de nuevo.`
+  );
+}
+
 async function callGeminiJSON<T>(
   apiKey: string,
   model: string,
@@ -51,41 +83,23 @@ async function callGeminiJSON<T>(
 
   // By default, route through our shared Vercel /api/gemini endpoint so NO user needs an API key
   if (!apiKey.trim()) {
-    let proxyRes: Response | null = null;
-    try {
-      proxyRes = await fetch(getGeminiProxyUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: safeModel,
-          systemInstruction,
-          userPrompt,
-        }),
-      });
-    } catch {
-      throw new Error('Sin conexión a internet. Verifica tu señal e intenta de nuevo.');
-    }
-
-    if (proxyRes.ok) {
-      const data = (await proxyRes.json()) as { text?: string };
-      if (data.text) return parseGeminiJSON<T>(data.text);
-    }
-
-    const errBody = await proxyRes.json().catch(() => ({}));
-    throw new Error(
-      (errBody as { error?: string }).error ||
-        `No se pudo conectar con Chef IA (HTTP ${proxyRes.status}). Intenta de nuevo.`
-    );
+    return callSharedGeminiProxy<T>(safeModel, systemInstruction, userPrompt);
   }
 
   const modelsToTry = Array.from(
     new Set([safeModel, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'])
   );
-  let lastError = 'Error desconocido al conectar con Google Gemini.';
 
-  for (const currentModel of modelsToTry) {
-    const endpoint = `${GEMINI_BASE}/${currentModel}:generateContent`;
-    const response = await fetch(endpoint, {
+  const sendDirect = (currentModel: string, withThinking: boolean) => {
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.7,
+      maxOutputTokens: 1600,
+      responseMimeType: 'application/json',
+    };
+    if (withThinking) {
+      generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
+    }
+    return fetch(`${GEMINI_BASE}/${currentModel}:generateContent`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -94,34 +108,40 @@ async function callGeminiJSON<T>(
       body: JSON.stringify({
         system_instruction: { parts: [{ text: systemInstruction }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.7,
-          responseMimeType: 'application/json',
-          thinkingConfig: { thinkingLevel: 'minimal' },
-        },
+        generationConfig,
       }),
     });
+  };
+
+  for (const currentModel of modelsToTry) {
+    let response = await sendDirect(currentModel, true);
+
+    // Some models reject thinkingConfig with HTTP 400; retry cleanly without it
+    if (response.status === 400) {
+      response = await sendDirect(currentModel, false);
+    }
 
     if (!response.ok) {
-      const errBody = await response.json().catch(() => ({}));
-      const msg = errBody?.error?.message || `HTTP ${response.status}`;
-      lastError = msg;
-      if (response.status === 404 || response.status === 503) {
+      if (
+        response.status === 400 ||
+        response.status === 404 ||
+        response.status === 429 ||
+        response.status === 503
+      ) {
         continue;
       }
-      throw new Error(msg);
+      break;
     }
 
     const data = await response.json();
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) {
-      throw new Error('Gemini devolvió una respuesta vacía.');
+    if (text) {
+      return parseGeminiJSON<T>(text);
     }
-
-    return parseGeminiJSON<T>(text);
   }
 
-  throw new Error(lastError);
+  // If the optional personal key fails for any reason, seamlessly fall back to the shared proxy
+  return callSharedGeminiProxy<T>(safeModel, systemInstruction, userPrompt);
 }
 
 const RECIPE_JSON_SCHEMA_NOTE = `

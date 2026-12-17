@@ -20,6 +20,7 @@ async function invokeGeminiModel(
 ): Promise<Response> {
   const generationConfig: Record<string, unknown> = {
     temperature: 0.7,
+    maxOutputTokens: 1600,
     responseMimeType: 'application/json',
   };
   if (disableThinking) {
@@ -108,7 +109,12 @@ export default async function handler(request: Request): Promise<Response> {
         const errBody = await upstream.json().catch(() => ({}));
         lastError = errBody?.error?.message || `HTTP ${upstream.status}`;
         lastStatus = upstream.status;
-        if (upstream.status === 404 || upstream.status === 503 || upstream.status === 429) {
+        if (
+          upstream.status === 400 ||
+          upstream.status === 404 ||
+          upstream.status === 503 ||
+          upstream.status === 429
+        ) {
           continue;
         }
         return new Response(JSON.stringify({ error: lastError }), {

@@ -46,6 +46,11 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+*:focus:not(:focus-visible) {
+  outline: none;
 }
 
 html,
@@ -71,6 +76,15 @@ textarea {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+button,
+a,
+label,
+summary,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 button {

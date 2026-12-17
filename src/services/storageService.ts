@@ -1,9 +1,12 @@
 import { registerPlugin } from '@capacitor/core';
-import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
+import { deleteApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
   signInWithCredential,
   signInWithEmailAndPassword,
@@ -130,15 +133,28 @@ function getFirebaseServices(settings: AppSettings) {
     cachedFirebase = null;
   }
 
-  const app = initializeApp(
-    {
-      apiKey,
-      projectId,
-      authDomain: `${projectId}.firebaseapp.com`,
-    },
-    `creami-${projectId}-${Date.now()}`
-  );
-  const auth = getAuth(app);
+  const appName = `creami-${projectId}`;
+  const existing = getApps().find((a) => a.name === appName);
+  const app =
+    existing ||
+    initializeApp(
+      {
+        apiKey,
+        projectId,
+        authDomain: `${projectId}.firebaseapp.com`,
+      },
+      appName
+    );
+
+  let auth: Auth;
+  try {
+    auth = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+    });
+  } catch {
+    auth = getAuth(app);
+  }
+
   const db = getFirestore(app);
   cachedFirebase = { projectId, apiKey, app, auth, db };
   return cachedFirebase;
