@@ -130,7 +130,7 @@ export function ImagePickerModal({
               className={`chip ${tab === 'pexels' ? 'active' : ''}`}
               onClick={() => setTab('pexels')}
             >
-              <Search size={13} /> Pexels Pro
+              <Search size={13} /> Fotos Pro
             </button>
             <button
               type="button"
@@ -191,12 +191,12 @@ export function ImagePickerModal({
             </div>
           )}
 
-          {/* TAB 2: PEXELS PRO PHOTOGRAPHY */}
+          {/* TAB 2: UNSPLASH / PIXABAY PRO PHOTOGRAPHY */}
           {tab === 'pexels' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className="field">
                 <label className="field-label" htmlFor="img-pexels-term">
-                  Fotografía profesional gratuita (Pexels)
+                  Fotografía profesional gratuita (Unsplash)
                 </label>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <input
@@ -228,16 +228,16 @@ export function ImagePickerModal({
               {!pexelsConfigured && (
                 <div className="callout" style={{ marginBottom: 0 }}>
                   <div>
-                    <strong>Activa Pexels Pro gratis (1 minuto):</strong> obtén tu clave gratuita en{' '}
+                    <strong>Activa Fotos Pro con Unsplash gratis (1 minuto):</strong> crea una app gratuita en{' '}
                     <a
-                      href="https://www.pexels.com/api/"
+                      href="https://unsplash.com/developers"
                       target="_blank"
                       rel="noreferrer"
                       style={{ color: 'var(--accent-terracotta)', fontWeight: 700 }}
                     >
-                      pexels.com/api <ExternalLink size={12} style={{ display: 'inline' }} />
+                      unsplash.com/developers <ExternalLink size={12} style={{ display: 'inline' }} />
                     </a>{' '}
-                    y agrégala en <strong>Vercel → Environment Variables</strong> como <code>PEXELS_API_KEY</code>.
+                    y agrega tu <strong>Access Key</strong> en <strong>Vercel → Environment Variables</strong> como <code>UNSPLASH_ACCESS_KEY</code>.
                   </div>
                 </div>
               )}
@@ -245,7 +245,7 @@ export function ImagePickerModal({
               {searching ? (
                 <div style={{ padding: '24px 0', textAlign: 'center', fontSize: '0.86rem', color: 'var(--ink-muted)' }}>
                   <Loader2 size={20} className="spin" style={{ display: 'inline', marginRight: 8, verticalAlign: '-4px' }} />
-                  Buscando fotos profesionales en Pexels...
+                  Buscando fotos profesionales...
                 </div>
               ) : results.length > 0 ? (
                 <div
