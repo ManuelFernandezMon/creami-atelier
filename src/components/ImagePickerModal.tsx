@@ -3,6 +3,7 @@ import {
   Camera,
   Check,
   ExternalLink,
+  Globe,
   Image as ImageIcon,
   Link2,
   Loader2,
@@ -16,10 +17,12 @@ import { PRESET_IMAGES } from '../types/recipe';
 import {
   compressImageFile,
   searchPexelsPhotos,
+  searchWebImages,
   type PexelsPhotoResult,
+  type WebImageResult,
 } from '../services/imageService';
 
-export type ImagePickerTab = 'gallery' | 'pexels' | 'camera' | 'url';
+export type ImagePickerTab = 'gallery' | 'google' | 'pexels' | 'camera' | 'url';
 
 interface ImagePickerModalProps {
   initialQuery: string;
@@ -47,6 +50,16 @@ export function ImagePickerModal({
   const [results, setResults] = useState<PexelsPhotoResult[]>([]);
   const [searchedOnce, setSearchedOnce] = useState(false);
 
+  // Google / Web specific image search state
+  const [webTerm, setWebTerm] = useState(initialQuery || '');
+  const [webMode, setWebMode] = useState<'exact' | 'icecream'>('exact');
+  const [webSearching, setWebSearching] = useState(false);
+  const [webResults, setWebResults] = useState<WebImageResult[]>([]);
+  const [webEngine, setWebEngine] = useState<'google' | 'web'>('web');
+  const [hasGoogleEngine, setHasGoogleEngine] = useState(false);
+  const [webError, setWebError] = useState<string | null>(null);
+  const [webSearchedOnce, setWebSearchedOnce] = useState(false);
+
   // Camera / Upload state
   const [compressing, setCompressing] = useState(false);
 
@@ -71,9 +84,28 @@ export function ImagePickerModal({
     }
   };
 
+  const runWebSearch = async (term: string, mode: 'exact' | 'icecream' = webMode) => {
+    if (!term.trim()) return;
+    setWebSearching(true);
+    setWebSearchedOnce(true);
+    setWebError(null);
+    try {
+      const res = await searchWebImages(term, mode);
+      setWebEngine(res.engine);
+      setHasGoogleEngine(res.hasGoogleEngine);
+      setWebResults(res.photos);
+      if (res.error) setWebError(res.error);
+    } finally {
+      setWebSearching(false);
+    }
+  };
+
   useEffect(() => {
     if (tab === 'pexels' && !searchedOnce && searchTerm.trim()) {
       runPexelsSearch(searchTerm);
+    }
+    if (tab === 'google' && !webSearchedOnce && webTerm.trim()) {
+      runWebSearch(webTerm, webMode);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
@@ -124,6 +156,13 @@ export function ImagePickerModal({
               onClick={() => setTab('gallery')}
             >
               <Sparkles size={13} /> Galería Creami ({PRESET_IMAGES.length})
+            </button>
+            <button
+              type="button"
+              className={`chip ${tab === 'google' ? 'active' : ''}`}
+              onClick={() => setTab('google')}
+            >
+              <Globe size={13} /> Google / Web
             </button>
             <button
               type="button"
@@ -188,6 +227,171 @@ export function ImagePickerModal({
                   </div>
                 </button>
               ))}
+            </div>
+          )}
+
+          {/* TAB 2: GOOGLE / WEB SPECIFIC SEARCH (SNICKERS, OREO, BRANDS, ICE CREAM) */}
+          {tab === 'google' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="field">
+                <label className="field-label" htmlFor="img-google-term">
+                  Buscar fotos específicas (ej. Snickers, Oreo, Ferrero, helado de Nutella...)
+                </label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <input
+                    id="img-google-term"
+                    className="input"
+                    style={{ flex: 1, minWidth: 180 }}
+                    placeholder="Ej. Snickers, Oreo, Kinder Bueno, Ferrero Rocher..."
+                    value={webTerm}
+                    onChange={(e) => setWebTerm(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        runWebSearch(webTerm, webMode);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => runWebSearch(webTerm, webMode)}
+                    disabled={webSearching}
+                  >
+                    {webSearching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+                    Buscar
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`chip ${webMode === 'exact' ? 'active' : ''}`}
+                    onClick={() => {
+                      setWebMode('exact');
+                      if (webTerm.trim()) runWebSearch(webTerm, 'exact');
+                    }}
+                  >
+                    Búsqueda exacta
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip ${webMode === 'icecream' ? 'active' : ''}`}
+                    onClick={() => {
+                      setWebMode('icecream');
+                      if (webTerm.trim()) runWebSearch(webTerm, 'icecream');
+                    }}
+                  >
+                    + Helado
+                  </button>
+                </div>
+
+                {webTerm.trim() && (
+                  <a
+                    href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(
+                      webMode === 'icecream' ? `${webTerm.trim()} helado` : webTerm.trim()
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      color: 'var(--accent-terracotta)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    Abrir en Google Imágenes <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+
+              {webSearching ? (
+                <div style={{ padding: '24px 0', textAlign: 'center', fontSize: '0.86rem', color: 'var(--ink-muted)' }}>
+                  <Loader2 size={20} className="spin" style={{ display: 'inline', marginRight: 8, verticalAlign: '-4px' }} />
+                  Buscando imágenes de "{webTerm}"...
+                </div>
+              ) : webResults.length > 0 ? (
+                <>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+                      gap: 10,
+                    }}
+                  >
+                    {webResults.map((photo) => (
+                      <button
+                        key={photo.id}
+                        type="button"
+                        onClick={() => {
+                          onSelect(photo.url);
+                          onClose();
+                        }}
+                        style={{
+                          padding: 0,
+                          border:
+                            currentImageUrl === photo.url
+                              ? '2px solid var(--accent-terracotta)'
+                              : '1px solid var(--border-subtle)',
+                          borderRadius: 'var(--radius-sm)',
+                          overflow: 'hidden',
+                          background: 'var(--bg-card)',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <img
+                          src={photo.thumbnail}
+                          alt={photo.title}
+                          loading="lazy"
+                          style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', background: 'var(--bg-linen)' }}
+                        />
+                        <div
+                          style={{
+                            padding: '5px 8px',
+                            fontSize: '0.72rem',
+                            color: 'var(--ink-muted)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {photo.source}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {!hasGoogleEngine && webEngine === 'web' && (
+                    <details style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                        ¿Quieres resultados 100% directos de Google Imágenes aquí? (Opcional, gratis)
+                      </summary>
+                      <p style={{ margin: '6px 0 0' }}>
+                        Obtén 2,500 búsquedas gratis sin tarjeta en{' '}
+                        <a
+                          href="https://serper.dev"
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ color: 'var(--accent-terracotta)', fontWeight: 700 }}
+                        >
+                          serper.dev
+                        </a>{' '}
+                        y agrega <code>SERPER_API_KEY</code> en <strong>Vercel → Environment Variables</strong> (o usa{' '}
+                        <code>GOOGLE_SEARCH_API_KEY</code> + <code>GOOGLE_SEARCH_CX</code>).
+                      </p>
+                    </details>
+                  )}
+                </>
+              ) : webSearchedOnce ? (
+                <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', margin: 0 }}>
+                  {webError ||
+                    'No encontramos imágenes con ese término. Prueba con el nombre corto (ej. "Snickers" o "Oreo") o abre Google Imágenes arriba.'}
+                </p>
+              ) : null}
             </div>
           )}
 

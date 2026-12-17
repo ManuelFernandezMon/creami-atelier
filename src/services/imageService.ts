@@ -15,12 +15,32 @@ export interface PexelsSearchResponse {
   error?: string;
 }
 
+export interface WebImageResult {
+  id: string;
+  url: string;
+  thumbnail: string;
+  title: string;
+  source: string;
+}
+
+export interface WebImageSearchResponse {
+  engine: 'google' | 'web';
+  hasGoogleEngine: boolean;
+  photos: WebImageResult[];
+  error?: string;
+}
+
 const REMOTE_API_BASE =
   import.meta.env.VITE_API_BASE_URL || 'https://creami-atelier.vercel.app';
 
 function getPhotosProxyUrl(query: string): string {
   const base = isNativeAndroid() ? `${REMOTE_API_BASE}/api/photos` : '/api/photos';
   return `${base}?q=${encodeURIComponent(query.trim())}`;
+}
+
+function getWebImagesProxyUrl(query: string, mode: 'exact' | 'icecream'): string {
+  const base = isNativeAndroid() ? `${REMOTE_API_BASE}/api/web-images` : '/api/web-images';
+  return `${base}?q=${encodeURIComponent(query.trim())}&mode=${mode}`;
 }
 
 /**
@@ -89,7 +109,38 @@ export async function searchPexelsPhotos(query: string): Promise<PexelsSearchRes
     return {
       configured: false,
       photos: [],
-      error: 'No se pudo conectar con el buscador de Pexels.',
+      error: 'No se pudo conectar con el buscador de fotos.',
+    };
+  }
+}
+
+/**
+ * Searches specific product, brand, or ice cream photos on Google / Web via /api/web-images.
+ */
+export async function searchWebImages(
+  query: string,
+  mode: 'exact' | 'icecream' = 'exact'
+): Promise<WebImageSearchResponse> {
+  if (!query.trim()) {
+    return { engine: 'web', hasGoogleEngine: false, photos: [] };
+  }
+  try {
+    const res = await fetch(getWebImagesProxyUrl(query, mode), {
+      headers: { Accept: 'application/json' },
+    });
+    const data = (await res.json()) as WebImageSearchResponse;
+    return {
+      engine: data.engine === 'google' ? 'google' : 'web',
+      hasGoogleEngine: Boolean(data.hasGoogleEngine),
+      photos: Array.isArray(data.photos) ? data.photos : [],
+      error: data.error,
+    };
+  } catch {
+    return {
+      engine: 'web',
+      hasGoogleEngine: false,
+      photos: [],
+      error: 'No se pudo conectar con el buscador de imágenes web.',
     };
   }
 }
