@@ -83,6 +83,7 @@ export function AIStudioView({
   const [preferredProgram, setPreferredProgram] = useState<DeluxeProgram | 'Auto'>('Auto');
   const [complexity, setComplexity] = useState<RecipeComplexity>('simple');
   const [randomStyle, setRandomStyle] = useState<RandomRecipeStyle>('any');
+  const [recentRandomTitles, setRecentRandomTitles] = useState<string[]>([]);
   const [dietGoals, setDietGoals] = useState<string[]>(['Alto en Proteína']);
   const [maxCalories, setMaxCalories] = useState('');
   const [minProtein, setMinProtein] = useState('');
@@ -161,14 +162,16 @@ export function AIStudioView({
     setTiktokInfo(null);
     setLoading(true);
     try {
+      const excludeTitles = Array.from(new Set([...recentRandomTitles, ...existingRecipeTitles]));
       const result = await generateRandomDeluxeRecipe(settings.geminiApiKey, settings.geminiModel, {
         style: randomStyle,
         complexity,
         maxCalories,
         minProtein,
-        excludeTitles: existingRecipeTitles,
+        excludeTitles,
       });
       setGeneratedRecipe(result);
+      setRecentRandomTitles((prev) => [result.title, ...prev].slice(0, 20));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo generar la receta aleatoria.';
       setError(msg);
