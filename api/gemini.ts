@@ -1,151 +1,165 @@
 export const config = {
-  runtime: 'edge',
+  maxDuration: 60,
 };
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const PER_ATTEMPT_TIMEOUT_MS = 10000;
 
-const CORS_HEADERS = {
-  'Content-Type': 'application/json',
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-};
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function invokeGeminiModel(
   model: string,
   apiKey: string,
   systemInstruction: string,
   userPrompt: string,
-  disableThinking: boolean
+  useMinimalThinking: boolean
 ): Promise<Response> {
   const generationConfig: Record<string, unknown> = {
     temperature: 0.7,
-    maxOutputTokens: 1600,
+    maxOutputTokens: 1400,
     responseMimeType: 'application/json',
   };
-  if (disableThinking) {
+  if (useMinimalThinking) {
     generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
   }
 
-  return fetch(`${GEMINI_BASE}/${model}:generateContent`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
+  return fetchWithTimeout(
+    `${GEMINI_BASE}/${model}:generateContent`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemInstruction }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig,
+      }),
     },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-      generationConfig,
-    }),
-  });
+    PER_ATTEMPT_TIMEOUT_MS
+  );
 }
 
-export default async function handler(request: Request): Promise<Response> {
-  if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export default async function handler(req: any, res: any) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
   }
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
-  if (request.method === 'GET') {
-    return new Response(JSON.stringify({ configured: Boolean(apiKey) }), {
-      status: 200,
-      headers: CORS_HEADERS,
-    });
+  if (req.method === 'GET') {
+    res.status(200).json({ configured: Boolean(apiKey) });
+    return;
   }
 
-  if (request.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-      status: 405,
-      headers: CORS_HEADERS,
-    });
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: 'Method not allowed' });
+    return;
   }
 
   if (!apiKey) {
-    return new Response(
-      JSON.stringify({ error: 'GEMINI_API_KEY no está configurada en Vercel.' }),
-      { status: 500, headers: CORS_HEADERS }
-    );
+    res.status(500).json({ error: 'GEMINI_API_KEY no está configurada en Vercel.' });
+    return;
   }
 
   try {
-    const body = (await request.json()) as {
-      model?: string;
-      systemInstruction?: string;
-      userPrompt?: string;
-    };
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const systemInstruction = String(body.systemInstruction || '');
+    const userPrompt = String(body.userPrompt || '');
+    const rawModel = String(body.model || '').trim();
 
-    const retired = new Set(['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']);
-    const requested = !body.model || retired.has(body.model) ? 'gemini-3.5-flash-lite' : body.model;
+    // Auto-upgrade retired or slow models so even older APKs get fast responses immediately
+    const slowOrRetired = new Set([
+      'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-1.5-flash',
+      'gemini-3.8-flash',
+    ]);
+    const primary = !rawModel || slowOrRetired.has(rawModel) ? 'gemini-3.5-flash-lite' : rawModel;
+
+    // Fast, reliable fallback chain with per-attempt timeout
     const modelsToTry = Array.from(
-      new Set([requested, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'])
+      new Set([primary, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'])
     );
 
-    let lastError = 'Error al conectar con Google Gemini.';
-    let lastStatus = 502;
+    let lastError = 'El servidor de IA tardó demasiado en responder. Intenta de nuevo.';
+    let lastStatus = 504;
 
     for (const currentModel of modelsToTry) {
-      let upstream = await invokeGeminiModel(
-        currentModel,
-        apiKey,
-        body.systemInstruction || '',
-        body.userPrompt || '',
-        true
-      );
-
-      // If a model rejects thinkingConfig with 400, unconditionally retry without it
-      if (upstream.status === 400) {
-        upstream = await invokeGeminiModel(
+      try {
+        let upstream = await invokeGeminiModel(
           currentModel,
           apiKey,
-          body.systemInstruction || '',
-          body.userPrompt || '',
-          false
+          systemInstruction,
+          userPrompt,
+          true
         );
-      }
 
-      if (!upstream.ok) {
-        const errBody = await upstream.json().catch(() => ({}));
-        lastError = errBody?.error?.message || `HTTP ${upstream.status}`;
-        lastStatus = upstream.status;
-        if (
-          upstream.status === 400 ||
-          upstream.status === 404 ||
-          upstream.status === 503 ||
-          upstream.status === 429
-        ) {
+        if (upstream.status === 400) {
+          upstream = await invokeGeminiModel(
+            currentModel,
+            apiKey,
+            systemInstruction,
+            userPrompt,
+            false
+          );
+        }
+
+        if (!upstream.ok) {
+          const errBody = (await upstream.json().catch(() => ({}))) as {
+            error?: { message?: string };
+          };
+          lastError = errBody?.error?.message || `HTTP ${upstream.status}`;
+          lastStatus = upstream.status;
           continue;
         }
-        return new Response(JSON.stringify({ error: lastError }), {
-          status: upstream.status,
-          headers: CORS_HEADERS,
-        });
-      }
 
-      const data = await upstream.json();
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) {
-        return new Response(JSON.stringify({ error: 'Gemini devolvió una respuesta vacía.' }), {
-          status: 502,
-          headers: CORS_HEADERS,
-        });
-      }
+        const data = (await upstream.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) {
+          lastError = 'Gemini devolvió una respuesta vacía.';
+          lastStatus = 502;
+          continue;
+        }
 
-      return new Response(JSON.stringify({ text, model: currentModel }), {
-        status: 200,
-        headers: CORS_HEADERS,
-      });
+        res.status(200).json({ text, model: currentModel });
+        return;
+      } catch (attemptErr) {
+        if (attemptErr instanceof Error && attemptErr.name === 'AbortError') {
+          lastError = `Tiempo agotado en ${currentModel}, cambiando de modelo...`;
+          lastStatus = 504;
+        } else {
+          lastError = attemptErr instanceof Error ? attemptErr.message : 'Error de red con Gemini';
+          lastStatus = 502;
+        }
+      }
     }
 
-    return new Response(JSON.stringify({ error: lastError }), {
-      status: lastStatus,
-      headers: CORS_HEADERS,
-    });
+    res.status(lastStatus).json({ error: lastError });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Error interno en /api/gemini' }),
-      { status: 500, headers: CORS_HEADERS }
-    );
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Error interno en /api/gemini',
+    });
   }
 }

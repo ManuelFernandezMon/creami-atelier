@@ -67,7 +67,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSync: true,
 };
 
-const RETIRED_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']);
+const RETIRED_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+  'gemini-1.5-flash',
+  'gemini-3.8-flash',
+]);
 
 export function loadSettings(): AppSettings {
   try {

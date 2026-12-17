@@ -34,11 +34,20 @@ export async function checkServerGeminiAvailable(): Promise<boolean> {
 }
 
 function parseGeminiJSON<T>(text: string): T {
+  const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
   try {
-    const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
     return JSON.parse(cleaned) as T;
   } catch {
-    throw new Error('No se pudo interpretar el JSON devuelto por Gemini. Intenta de nuevo.');
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1)) as T;
+      } catch {
+        // fall through
+      }
+    }
+    throw new Error('No se pudo interpretar la receta devuelta por Gemini. Intenta de nuevo.');
   }
 }
 
@@ -48,6 +57,8 @@ async function callSharedGeminiProxy<T>(
   userPrompt: string
 ): Promise<T> {
   let proxyRes: Response | null = null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
   try {
     proxyRes = await fetch(getGeminiProxyUrl(), {
       method: 'POST',
@@ -57,9 +68,15 @@ async function callSharedGeminiProxy<T>(
         systemInstruction,
         userPrompt,
       }),
+      signal: controller.signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('La solicitud tardó demasiado. Intenta de nuevo.');
+    }
     throw new Error('Sin conexión a internet. Verifica tu señal e intenta de nuevo.');
+  } finally {
+    clearTimeout(timer);
   }
 
   if (proxyRes.ok) {
