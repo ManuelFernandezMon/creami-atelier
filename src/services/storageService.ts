@@ -2,6 +2,7 @@ import { registerPlugin } from '@capacitor/core';
 import { deleteApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
@@ -150,6 +151,7 @@ function getFirebaseServices(settings: AppSettings) {
   try {
     auth = initializeAuth(app, {
       persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
     auth = getAuth(app);
