@@ -54,7 +54,8 @@ function parseGeminiJSON<T>(text: string): T {
 async function callSharedGeminiProxy<T>(
   safeModel: string,
   systemInstruction: string,
-  userPrompt: string
+  userPrompt: string,
+  temperature = 0.7
 ): Promise<T> {
   let proxyRes: Response | null = null;
   const controller = new AbortController();
@@ -67,6 +68,7 @@ async function callSharedGeminiProxy<T>(
         model: safeModel,
         systemInstruction,
         userPrompt,
+        temperature,
       }),
       signal: controller.signal,
     });
@@ -95,7 +97,8 @@ async function callGeminiJSON<T>(
   apiKey: string,
   model: string,
   systemInstruction: string,
-  userPrompt: string
+  userPrompt: string,
+  temperature = 0.7
 ): Promise<T> {
   const safeModel =
     !model || model === 'gemini-2.5-flash' || model === 'gemini-2.0-flash'
@@ -104,17 +107,17 @@ async function callGeminiJSON<T>(
 
   // By default, route through our shared Vercel /api/gemini endpoint so NO user needs an API key
   if (!apiKey.trim()) {
-    return callSharedGeminiProxy<T>(safeModel, systemInstruction, userPrompt);
+    return callSharedGeminiProxy<T>(safeModel, systemInstruction, userPrompt, temperature);
   }
 
   const modelsToTry = Array.from(
-    new Set([safeModel, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'])
+    new Set([safeModel, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'])
   );
 
   const sendDirect = (currentModel: string, withThinking: boolean) => {
     const generationConfig: Record<string, unknown> = {
-      temperature: 0.7,
-      maxOutputTokens: 1600,
+      temperature,
+      maxOutputTokens: 1400,
       responseMimeType: 'application/json',
     };
     if (withThinking) {
@@ -162,7 +165,7 @@ async function callGeminiJSON<T>(
   }
 
   // If the optional personal key fails for any reason, seamlessly fall back to the shared proxy
-  return callSharedGeminiProxy<T>(safeModel, systemInstruction, userPrompt);
+  return callSharedGeminiProxy<T>(safeModel, systemInstruction, userPrompt, temperature);
 }
 
 const RECIPE_JSON_SCHEMA_NOTE = `
@@ -374,179 +377,27 @@ export const RANDOM_RECIPE_STYLES: Array<{
   },
 ];
 
-const RANDOM_FLAVOR_POOLS: Record<RandomRecipeStyle, string[]> = {
-  sorbet: [
-    'Sandía fresca con limón y hojas de menta',
-    'Frambuesa ácida con ralladura de lima',
-    'Durazno dulce con un toque de vainilla o miel',
-    'Fresa madura con albahaca fresca y limón',
-    'Mango Ataulfo con lima y pizca de sal (estilo tropical)',
-    'Mora azul (arándanos) con jugo de limón amarillo',
-    'Kiwi fresco con manzana verde y lima',
-    'Guayaba rosada cremosa con toque de limón',
-    'Cereza negra intensa con pizca de cacao',
-    'Melón cantalupo dulce con jugo de lima',
-    'Naranja dulce con toque ligero de jengibre',
-    'Uva morada refrescante con limón',
-    'Mandarina fresca con ralladura cítrica',
-    'Piña asada con menta fresca',
-    'Papaya dulce con lima y coco ligero',
-    'Maracuyá con mango maduro',
-  ],
-  fruity: [
-    'Fresas con crema estilo clásico',
-    'Durazno con crema y galleta de vainilla',
-    'Plátano caramelizado con dulce de leche',
-    'Mango con yogurt griego y coco rallado',
-    'Arándanos con cheesecake (blueberry cheesecake)',
-    'Frambuesa con chocolate blanco en trocitos',
-    'Pay de limón (key lime pie) con galleta molida',
-    'Cereza con chispas de chocolate (cherry garcia)',
-    'Coco cremoso con trozos de piña (piña colada)',
-    'Guayaba con queso crema (estilo pastelito de guayaba)',
-    'Manzana con canela estilo pie de manzana',
-    'Fresa con mantequilla de maní (PB&J)',
-    'Maracuyá cremoso con leche condensada ligera',
-    'Mora azul con limón y yogurt cremoso',
-    'Plátano con chispas de chocolate (chunky monkey)',
-    'Naranja cremosa estilo creamsicle de vainilla',
-  ],
-  healthy: [
-    'Vainilla proteica con fresas frescas',
-    'Chocolate proteico con mantequilla de maní (PB2)',
-    'Cookies & Cream fitness alto en proteína',
-    'Cheesecake de frutos rojos sin azúcar',
-    'Café frío proteico (iced latte) cremoso',
-    'Plátano con canela y avena proteica',
-    'Matcha latte proteico bajo en calorías',
-    'Pay de limón proteico con yogurt griego',
-    'Menta con chispas de cacao sin azúcar',
-    'Caramelo salado proteico con vainilla',
-    'Chocolate blanco con frambuesa fitness',
-    'Churro proteico de vainilla y canela',
-    'Tiramisú proteico con café espresso',
-    'Brownie fudge proteico bajo en calorías',
-  ],
-  'ice-cream': [
-    'Vainilla de Madagascar con galletas Oreo',
-    'Mantequilla de maní con caramelo y chocolate (estilo Snickers)',
-    'Masa de galleta con chispas de chocolate (cookie dough)',
-    'Caramelo salado cremoso con nueces pecanas',
-    'Tres leches con canela y vainilla',
-    'Churro con dulce de leche',
-    'Menta fresca con trozos de chocolate oscuro',
-    'Avellana cremosa estilo Ferrero / Nutella',
-    'Galleta Biscoff (speculoos) con remolino cremoso',
-    'Cheesecake de fresa clásico',
-    'Pastel de cumpleaños (birthday cake) con chispas',
-    'Ron con pasas o vainilla con nuez caramelizada',
-    'Chocolate doble fudge con brownie',
-    'Coco tostado con almendras y chocolate',
-  ],
-  gelato: [
-    'Pistacho siciliano tostado',
-    'Stracciatella (nata fresca con hilos de chocolate crujiente)',
-    'Avellana italiana (nocciola)',
-    'Tiramisú artesanal con mascarpone y espresso',
-    'Fior di latte con mermelada de cereza amarena',
-    'Chocolate oscuro intenso (cioccolato fondente)',
-    'Gianduja (chocolate con pasta de avellana)',
-    'Limón cremoso de Amalfi',
-    'Almendras tostadas con miel y vainilla',
-    'Café espresso italiano cremoso',
-    'Matcha ceremonial suave',
-    'Frambuesa cremosa con mascarpone',
-  ],
-  chocolate: [
-    'Chocolate doble fudge con trozos de brownie',
-    'Snickers (chocolate, maní tostado y caramelo)',
-    'Nutella cremosa con avellanas',
-    'Oreo Cookies & Cream de chocolate',
-    'Reese’s (chocolate con crema de maní)',
-    'S’mores (chocolate, malvavisco y galleta graham)',
-    'Chocolate mexicano con canela',
-    'Menta con chispas de chocolate amargo',
-    'Chocolate blanco con galleta Oreo',
-    'Rocky Road (chocolate, almendras y malvaviscos)',
-    'Mocha fudge de chocolate y café',
-    'Chocolate con frambuesa y cacao nibs',
-  ],
-  coffee: [
-    'Caramel Macchiato helado',
-    'Creamiccino de Mocha y chocolate',
-    'Matcha Latte cremoso con vainilla',
-    'Tiramisú espresso con cacao',
-    'Chai Latte especiado con canela',
-    'Affogato cremoso de vainilla y espresso',
-    'Café de olla con canela y piloncillo',
-    'Dirty Chai (chai con shot de espresso)',
-    'Latte de avellana helado',
-    'Cold Brew proteico con caramelo',
-    'Cappuccino de galleta Biscoff',
-    'Matcha con fresa (strawberry matcha)',
-  ],
-  'frozen-yogurt': [
-    'Yogurt natural estilo heladería con frutos rojos',
-    'Yogurt griego con miel y nueces caramelizadas',
-    'Yogurt de mango con maracuyá',
-    'Yogurt de fresa con granola crujiente',
-    'Yogurt de durazno con vainilla',
-    'Yogurt de mora azul con limón',
-    'Yogurt de coco con piña fresca',
-    'Yogurt de cereza con chocolate oscuro',
-    'Yogurt de pay de limón con galleta',
-    'Yogurt de plátano con crema de maní',
-  ],
-  slushi: [
-    'Limonada frozen de fresa y menta',
-    'Slushi de mango con lima (estilo mangonada sin picante o con tajín)',
-    'Piña colada frozen refrescante',
-    'Slushi de sandía y limón',
-    'Frappé helado de café y caramelo',
-    'Italian Ice de limón amarillo clásico',
-    'Slushi de mora azul y frambuesa (blue raspberry)',
-    'Mojito virgen frozen de lima y hierbabuena',
-    'Slushi de durazno con té helado',
-    'Frozen drink de maracuyá y naranja',
-  ],
-  any: [
-    'Pistacho cremoso con chocolate blanco',
-    'Cheesecake de fresa con galleta',
-    'Snickers de caramelo, maní y chocolate',
-    'Sorbete de sandía y menta fresca',
-    'Matcha latte cremoso',
-    'Pay de limón (key lime pie)',
-    'Cookies & Cream proteico',
-    'Durazno con crema y vainilla',
-    'Tiramisú de café espresso',
-    'Galleta Biscoff caramelizada',
-    'Frambuesa con yogurt griego y cacao',
-    'Churro con dulce de leche',
-    'Mango cremoso con coco tostado',
-    'Menta con chispas de chocolate',
-    'Avellana estilo Nutella',
-    'Arándanos con cheesecake',
-  ],
-};
+const RECENT_RANDOM_KEY = 'creami_recent_random_v1';
 
-// Track recently rolled flavor indices per style in memory so consecutive clicks never repeat
-const usedFlavorHistory: Record<string, number[]> = {};
-
-function pickFreshFlavorPrompt(style: RandomRecipeStyle): string {
-  const pool = RANDOM_FLAVOR_POOLS[style] || RANDOM_FLAVOR_POOLS.any;
-  const used = usedFlavorHistory[style] || [];
-  let available = pool.map((_, idx) => idx).filter((idx) => !used.includes(idx));
-
-  if (available.length === 0) {
-    // Cycled through all flavors in this style: reset history except the very last one
-    const lastUsed = used[used.length - 1];
-    usedFlavorHistory[style] = lastUsed !== undefined ? [lastUsed] : [];
-    available = pool.map((_, idx) => idx).filter((idx) => idx !== lastUsed);
+function loadRecentRandomHistory(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_RANDOM_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
   }
+}
 
-  const chosenIdx = available[Math.floor(Math.random() * available.length)];
-  usedFlavorHistory[style] = [...(usedFlavorHistory[style] || []), chosenIdx];
-  return pool[chosenIdx];
+function saveRecentRandomTitle(title: string): void {
+  try {
+    const prev = loadRecentRandomHistory();
+    const next = [title, ...prev.filter((t) => t !== title)].slice(0, 30);
+    localStorage.setItem(RECENT_RANDOM_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export interface RandomRecipeOptions {
@@ -564,31 +415,44 @@ export async function generateRandomDeluxeRecipe(
 ): Promise<Recipe> {
   const styleInfo =
     RANDOM_RECIPE_STYLES.find((s) => s.value === options.style) || RANDOM_RECIPE_STYLES[0];
-  const chosenFlavor = pickFreshFlavorPrompt(options.style);
   const complexityRule = getComplexityInstruction(options.complexity || 'simple');
-  const avoidList = (options.excludeTitles || []).slice(0, 20);
+  const persistedRecent = loadRecentRandomHistory();
+  const avoidList = Array.from(
+    new Set([...persistedRecent, ...(options.excludeTitles || [])])
+  ).slice(0, 30);
 
-  const system = `Eres un maestro heladero creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
-Tu misión es crear UNA receta deliciosa centrada OBLIGATORIAMENTE en el sabor protagonista indicado, encajando con el estilo elegido y respetando estrictamente el nivel de complejidad.
+  const system = `Eres un maestro heladero súper creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
+Tu misión es INVENTAR LIBREMENTE una receta nueva, original y deliciosa desde cero — eligiendo tú mismo los sabores, frutas, bases y combinaciones que mejor encajen con el estilo pedido y el nivel de complejidad.
+REGLA ANTI-REPETICIÓN CRÍTICA:
+- Explora libremente todo el universo de sabores (cítricos, bayas, frutas de hueso, tropicales, especias, postres, frutos secos, chocolates, café, té, hierbas aromáticas, lácteos, etc.).
+- PROHIBIDO repetir cualquiera de las recetas ya generadas o sus ingredientes protagonistas principales (no repitas el mismo fruto o combinación dos veces).
 ${complexityRule}
 ${RECIPE_JSON_SCHEMA_NOTE}`;
 
   const userPrompt = [
     `Estilo elegido: ${styleInfo.label}`,
-    `SABOR PROTAGONISTA OBLIGATORIO: ${chosenFlavor}`,
-    `Dirección del estilo: ${styleInfo.promptHint}`,
+    `Objetivo: ${styleInfo.promptHint}`,
     styleInfo.programHint,
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
     options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
     avoidList.length > 0
-      ? `NO repitas ninguna de estas recetas ya generadas o guardadas: ${avoidList.join(', ')}.`
-      : '',
+      ? `RECETAS YA USADAS (PROHIBIDO repetir estos títulos o sus sabores/ingredientes protagonistas): ${avoidList.join(' | ')}.`
+      : 'Sorpréndeme con un sabor que NO sea el cliché más común.',
+    `Crea ahora una receta completamente diferente e inesperada (variación creativa ${Date.now() % 10000}).`,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
-  return normalizeGeneratedRecipe(raw);
+  const raw = await callGeminiJSON<Record<string, unknown>>(
+    apiKey,
+    model,
+    system,
+    userPrompt,
+    1.1
+  );
+  const recipe = await normalizeGeneratedRecipe(raw);
+  saveRecentRandomTitle(recipe.title);
+  return recipe;
 }
 
 export async function adaptRecipeToDeluxe(

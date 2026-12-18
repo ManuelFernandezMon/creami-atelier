@@ -23,10 +23,11 @@ async function invokeGeminiModel(
   apiKey: string,
   systemInstruction: string,
   userPrompt: string,
-  useMinimalThinking: boolean
+  useMinimalThinking: boolean,
+  temperature: number
 ): Promise<Response> {
   const generationConfig: Record<string, unknown> = {
-    temperature: 0.7,
+    temperature,
     maxOutputTokens: 1400,
     responseMimeType: 'application/json',
   };
@@ -87,6 +88,8 @@ export default async function handler(req: any, res: any) {
     const systemInstruction = String(body.systemInstruction || '');
     const userPrompt = String(body.userPrompt || '');
     const rawModel = String(body.model || '').trim();
+    const rawTemp = Number(body.temperature);
+    const temperature = Number.isFinite(rawTemp) ? Math.min(1.3, Math.max(0.1, rawTemp)) : 0.7;
 
     // Auto-upgrade retired or slow models so even older APKs get fast responses immediately
     const slowOrRetired = new Set([
@@ -112,7 +115,8 @@ export default async function handler(req: any, res: any) {
           apiKey,
           systemInstruction,
           userPrompt,
-          true
+          true,
+          temperature
         );
 
         if (upstream.status === 400) {
@@ -121,7 +125,8 @@ export default async function handler(req: any, res: any) {
             apiKey,
             systemInstruction,
             userPrompt,
-            false
+            false,
+            temperature
           );
         }
 
