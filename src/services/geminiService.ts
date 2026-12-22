@@ -205,7 +205,7 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown extra) con exactam
 Reglas críticas de Ninja Creami Deluxe (NC501):
 - El vaso Deluxe tiene capacidad de 24 oz (710 ml) hasta MAX FILL. Escala todos los ingredientes para ~600-680 ml de mezcla líquida total.
 - Para programas bebibles (Creamiccino, Slushi, Frozen Drink), indica llenar solo hasta DRINKABLE FREEZE FILL antes de congelar y añadir líquido extra hasta DRINKABLE POUR-IN antes de procesar.
-- Para evitar cristales de hielo en recetas bajas en grasa/azúcar, aprovecha bases cremosas (yogurt griego, queso crema ligero o proteína) y usa pudín sin azúcar o goma xantana solo si el nivel de complejidad lo permite.
+- Puedes incluir goma xantana (1/4 cdta) para dar mayor cremosidad y cuerpo (especialmente en recetas bajas en grasa, sin azúcar o con proteína) y evitar cristales de hielo.
 - Los macros deben ser el TOTAL aproximado del vaso completo de 24 oz.
 `;
 
@@ -283,7 +283,8 @@ function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): stri
       'NIVEL DE COMPLEJIDAD: BÁSICO / FÁCIL (ESTRICTO):',
       '- El arreglo "ingredients" completo DEBE tener EXACTAMENTE entre 3 y 5 ingredientes comunes de supermercado (ni menos de 3 ni más de 5 en total).',
       '- NO agregues ingredientes de grupo "respin" ni mix-ins extra si eso hace que el total pase de 5.',
-      '- PROHIBIDO usar ingredientes raros o difíciles de conseguir (nada de goma xantana, goma guar, inulina, dextrosa, leche en polvo, yemas temperadas ni cocción al fuego).',
+      '- SÍ puedes usar goma xantana (1/4 cdta) para lograr mayor cremosidad y cuerpo.',
+      '- PROHIBIDO usar otros ingredientes raros o difíciles de conseguir (nada de goma guar, inulina, dextrosa, leche en polvo, yemas temperadas ni cocción al fuego).',
       '- Máximo 3 o 4 pasos súper cortos y directos (mezclar, congelar 24h, procesar).',
     ].join('\n');
   }
