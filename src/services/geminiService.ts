@@ -552,10 +552,11 @@ export async function adaptRecipeToDeluxe(
 ): Promise<Recipe> {
   const complexityRule = getComplexityInstruction(complexity);
   const system = `Eres un experto en adaptar recetas tradicionales de helado o recetas de Ninja Creami estándar (16 oz) a la Ninja Creami Deluxe (24 oz / 710 ml). Mantienes el sabor original, escalas las cantidades para el vaso de 24 oz (1.5x si venía de 16 oz), eliges el programa Deluxe correcto y ajustas la preparación al nivel de complejidad elegido.\n${complexityRule}\n${RECIPE_JSON_SCHEMA_NOTE}`;
-  const userPrompt = `Adapta la siguiente receta a un vaso Ninja Creami Deluxe de 24 oz (710 ml) y explica en "notes" qué ajustes hiciste:\n\n${rawRecipeText}`;
+  const userPrompt = `Adapta la siguiente receta a un vaso Ninja Creami Deluxe de 24 oz (710 ml) y explica en "notes" qué ajustes hiciste.\n${getComplexityCountReminder(complexity)}\n\n${rawRecipeText}`;
 
   const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
-  return normalizeGeneratedRecipe(raw);
+  const normalized = await normalizeGeneratedRecipe(raw);
+  return enforceSimpleIngredientCap(normalized, complexity);
 }
 
 export interface TikTokImportResult {
