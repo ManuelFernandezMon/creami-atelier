@@ -205,7 +205,7 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown extra) con exactam
 Reglas críticas de Ninja Creami Deluxe (NC501):
 - El vaso Deluxe tiene capacidad de 24 oz (710 ml) hasta MAX FILL. Escala todos los ingredientes para ~600-680 ml de mezcla líquida total.
 - Para programas bebibles (Creamiccino, Slushi, Frozen Drink), indica llenar solo hasta DRINKABLE FREEZE FILL antes de congelar y añadir líquido extra hasta DRINKABLE POUR-IN antes de procesar.
-- Incluye estabilizantes naturales (goma xantana 1/4 cdta, pudín sin azúcar, queso crema, leche en polvo o goma guar) en recetas bajas en grasa/azúcar para evitar cristales de hielo.
+- Para evitar cristales de hielo en recetas bajas en grasa/azúcar, aprovecha bases cremosas (yogurt griego, queso crema ligero o proteína) y usa pudín sin azúcar o goma xantana solo si el nivel de complejidad lo permite.
 - Los macros deben ser el TOTAL aproximado del vaso completo de 24 oz.
 `;
 
@@ -271,7 +271,7 @@ function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): stri
   if (complexity === 'simple') {
     return [
       'NIVEL DE COMPLEJIDAD: BÁSICO / FÁCIL (MUY IMPORTANTE):',
-      '- Usa SOLO entre 3 y 5 ingredientes comunes de cualquier supermercado (ej. leche, yogurt, fruta, proteína, cacao, vainilla, miel/endulzante).',
+      '- Usa SOLO entre 3 y 5 ingredientes comunes de cualquier supermercado (ej. leche, yogurt, fruta, proteína, cacao, vainilla, edulcorante).',
       '- PROHIBIDO usar ingredientes raros o difíciles de conseguir (nada de goma xantana, goma guar, inulina, dextrosa, leche en polvo, yemas temperadas ni cocción al fuego).',
       '- Máximo 3 o 4 pasos súper cortos y directos (mezclar, congelar 24h, procesar).',
     ].join('\n');
@@ -290,17 +290,55 @@ function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): stri
   ].join('\n');
 }
 
+function getDietaryConstraintRules(dietaryGoals: string[] = []): string {
+  const rules: string[] = [];
+  if (dietaryGoals.includes('Sin Azúcar')) {
+    rules.push(
+      'REGLA INQUEBRANTABLE — SIN AZÚCAR AÑADIDA: PROHIBIDO poner azúcar blanca, azúcar morena, azúcar glas, miel, jarabe de maple, sirope de agave, leche condensada azucarada ni mermeladas con azúcar en "ingredients". Usa ÚNICAMENTE edulcorantes sin calorías/sin azúcar (stevia, monk fruit / fruto del monje, sucralosa / Splenda, eritritol o alulosa) o el dulzor natural de la fruta.'
+    );
+  }
+  if (dietaryGoals.includes('Bajo en Calorías')) {
+    rules.push(
+      'REGLA INQUEBRANTABLE — BAJO EN CALORÍAS: El vaso completo de 24 oz debe quedar entre 220 y 380 kcal máximo. Usa leche descremada o leche de almendra sin azúcar y yogurt griego descremado; evita crema espesa, nata pesada y grandes cantidades de mantequilla de maní o aceites.'
+    );
+  }
+  if (dietaryGoals.includes('Alto en Proteína')) {
+    rules.push(
+      'REGLA — ALTO EN PROTEÍNA: Incluye proteína en polvo (whey/aislada) o yogurt griego alto en proteína para lograr al menos 30 g de proteína en el vaso completo.'
+    );
+  }
+  if (dietaryGoals.includes('Sin Lactosa')) {
+    rules.push(
+      'REGLA INQUEBRANTABLE — SIN LACTOSA: Usa únicamente leche deslactosada o bebidas vegetales (almendra, soya, coco) y yogurt sin lactosa.'
+    );
+  }
+  if (dietaryGoals.includes('Vegano')) {
+    rules.push(
+      'REGLA INQUEBRANTABLE — VEGANO: 100% origen vegetal. Nada de leche de vaca, crema, yogurt lácteo, miel ni proteína whey.'
+    );
+  }
+  return rules.length > 0 ? rules.join('\n') : '';
+}
+
 export async function generateDeluxeRecipe(
   apiKey: string,
   model: string,
   options: GenerateRecipeOptions
 ): Promise<Recipe> {
   const complexityRule = getComplexityInstruction(options.complexity || 'simple');
-  const system = `Eres un maestro heladero especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso. Respeta estrictamente el nivel de complejidad solicitado.\n${complexityRule}\n${RECIPE_JSON_SCHEMA_NOTE}`;
+  const dietaryRules = getDietaryConstraintRules(options.dietaryGoals);
+  const system = [
+    'Eres un maestro heladero especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso. Respeta estrictamente TODAS las reglas dietéticas y el nivel de complejidad solicitado.',
+    dietaryRules,
+    complexityRule,
+    RECIPE_JSON_SCHEMA_NOTE,
+  ]
+    .filter(Boolean)
+    .join('\n');
   const userPrompt = [
     `Solicitud del usuario: ${options.prompt}`,
     options.program && options.program !== 'Auto' ? `Programa preferido: ${options.program}` : 'Elige el mejor programa Deluxe.',
-    options.dietaryGoals.length > 0 ? `Objetivos/Preferencias: ${options.dietaryGoals.join(', ')}` : '',
+    options.dietaryGoals.length > 0 ? `Preferencias obligatorias: ${options.dietaryGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
     options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
   ]
@@ -417,6 +455,7 @@ function saveRecentRandomTitle(title: string): void {
 export interface RandomRecipeOptions {
   style: RandomRecipeStyle;
   complexity?: RecipeComplexity;
+  dietaryGoals?: string[];
   maxCalories?: string;
   minProtein?: string;
   excludeTitles?: string[];
@@ -430,24 +469,37 @@ export async function generateRandomDeluxeRecipe(
   const styleInfo =
     RANDOM_RECIPE_STYLES.find((s) => s.value === options.style) || RANDOM_RECIPE_STYLES[0];
   const complexityRule = getComplexityInstruction(options.complexity || 'simple');
+  const effectiveGoals = Array.from(
+    new Set([
+      ...(options.dietaryGoals || []),
+      ...(options.style === 'healthy' ? ['Sin Azúcar', 'Bajo en Calorías', 'Alto en Proteína'] : []),
+    ])
+  );
+  const dietaryRules = getDietaryConstraintRules(effectiveGoals);
   const persistedRecent = loadRecentRandomHistory();
   const avoidList = Array.from(
     new Set([...persistedRecent, ...(options.excludeTitles || [])])
   ).slice(0, 30);
 
-  const system = `Eres un maestro heladero creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
+  const system = [
+    `Eres un maestro heladero creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
 Tu misión es INVENTAR LIBREMENTE una receta nueva, rica y original — con un toque creativo y apetecible, pero realista y práctica para hacer en casa.
 REGLAS CRÍTICAS:
-- USA SIEMPRE INGREDIENTES NORMALES DE SUPERMERCADO (frutas frescas o congeladas comunes, leches, crema, yogurt griego, queso crema, cacao, chocolates o galletas comerciales, dulce de leche, mantequilla de maní, coco, café, vainilla, canela, miel, limón, etc.).
+- USA SIEMPRE INGREDIENTES NORMALES DE SUPERMERCADO (frutas frescas o congeladas comunes, leches, crema, yogurt griego, queso crema, cacao, chocolates o galletas comerciales, dulce de leche, mantequilla de maní, coco, café, vainilla, canela, limón, etc.).
 - PROHIBIDO usar ingredientes raros, pretenciosos o difíciles de hallar en un supermercado normal (NADA de sal rosa del Himalaya, agua de rosas, lavanda, cardamomo, azafrán, yuzu, sésamo negro, tahini, trufa, flores comestibles, pimienta rosa ni especias exóticas raras). Si necesitas una pizca de sal, usa simplemente "sal" común (o no la pongas).
-- PROHIBIDO repetir cualquiera de las recetas ya generadas o sus ingredientes protagonistas principales.
-${complexityRule}
-${RECIPE_JSON_SCHEMA_NOTE}`;
+- PROHIBIDO repetir cualquiera de las recetas ya generadas o sus ingredientes protagonistas principales.`,
+    dietaryRules,
+    complexityRule,
+    RECIPE_JSON_SCHEMA_NOTE,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const userPrompt = [
     `Estilo elegido: ${styleInfo.label}`,
     `Objetivo: ${styleInfo.promptHint}`,
     styleInfo.programHint,
+    effectiveGoals.length > 0 ? `Preferencias obligatorias: ${effectiveGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
     options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
     avoidList.length > 0

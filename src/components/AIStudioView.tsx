@@ -166,6 +166,7 @@ export function AIStudioView({
       const result = await generateRandomDeluxeRecipe(settings.geminiApiKey, settings.geminiModel, {
         style: randomStyle,
         complexity,
+        dietaryGoals: dietGoals,
         maxCalories,
         minProtein,
         excludeTitles,

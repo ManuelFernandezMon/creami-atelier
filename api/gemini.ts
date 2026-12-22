@@ -60,7 +60,7 @@ async function callOpenRouterModel(
   temperature: number,
   timeoutMs: number
 ): Promise<AIResult> {
-  const send = (withJsonFormat: boolean) => {
+  const send = (withExtraParams: boolean) => {
     const payload: Record<string, unknown> = {
       model,
       temperature,
@@ -70,8 +70,9 @@ async function callOpenRouterModel(
         { role: 'user', content: userPrompt },
       ],
     };
-    if (withJsonFormat) {
+    if (withExtraParams) {
       payload.response_format = { type: 'json_object' };
+      payload.reasoning = { enabled: false };
     }
     return fetchWithTimeout(
       OPENROUTER_URL,
