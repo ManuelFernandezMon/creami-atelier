@@ -267,27 +267,46 @@ export interface GenerateRecipeOptions {
   minProtein?: string;
 }
 
+function getComplexityCountReminder(complexity: RecipeComplexity = 'simple'): string {
+  if (complexity === 'simple') {
+    return 'VERIFICACIÓN OBLIGATORIA DE CANTIDAD: El arreglo "ingredients" completo (sumando base + mix-in + respin) DEBE tener EXACTAMENTE 3, 4 o 5 elementos en total (NUNCA 6 ni más). No pongas el líquido del re-spin dentro de "ingredients" (ponlo solo en "respinLiquid").';
+  }
+  if (complexity === 'gourmet') {
+    return 'VERIFICACIÓN OBLIGATORIA DE CANTIDAD: El arreglo "ingredients" completo (sumando base + mix-in + respin) DEBE tener EXACTAMENTE entre 7 y 10 elementos en total (mínimo 7, máximo 10).';
+  }
+  return 'VERIFICACIÓN OBLIGATORIA DE CANTIDAD: El arreglo "ingredients" completo (sumando base + mix-in + respin) DEBE tener EXACTAMENTE 5, 6 o 7 elementos en total (mínimo 5, máximo 7).';
+}
+
 function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): string {
   if (complexity === 'simple') {
     return [
-      'NIVEL DE COMPLEJIDAD: BÁSICO / FÁCIL (MUY IMPORTANTE):',
-      '- Usa SOLO entre 3 y 5 ingredientes comunes de cualquier supermercado (ej. leche, yogurt, fruta, proteína, cacao, vainilla, edulcorante).',
+      'NIVEL DE COMPLEJIDAD: BÁSICO / FÁCIL (ESTRICTO):',
+      '- El arreglo "ingredients" completo DEBE tener EXACTAMENTE entre 3 y 5 ingredientes comunes de supermercado (ni menos de 3 ni más de 5 en total).',
+      '- NO agregues ingredientes de grupo "respin" ni mix-ins extra si eso hace que el total pase de 5.',
       '- PROHIBIDO usar ingredientes raros o difíciles de conseguir (nada de goma xantana, goma guar, inulina, dextrosa, leche en polvo, yemas temperadas ni cocción al fuego).',
       '- Máximo 3 o 4 pasos súper cortos y directos (mezclar, congelar 24h, procesar).',
     ].join('\n');
   }
   if (complexity === 'gourmet') {
     return [
-      'NIVEL DE COMPLEJIDAD: GOURMET / HELADERÍA ARTESANAL:',
-      '- Puedes usar técnicas de heladería (infusiones, pastas puras de frutos secos, leche en polvo, estabilizantes precisos, salsas/remolinos o cocción suave si mejora la textura).',
-      '- Incluye detalles de temperatura, emulsión y mix-ins artesanales para un resultado de heladería.',
+      'NIVEL DE COMPLEJIDAD: GOURMET / HELADERÍA ARTESANAL (ESTRICTO):',
+      '- El arreglo "ingredients" completo DEBE tener EXACTAMENTE entre 7 y 10 ingredientes (mínimo 7, máximo 10), combinando base rica, saborizantes reales, estabilizante/lácteo y mix-ins o remolino artesanal.',
+      '- Puedes usar técnicas de heladería (infusiones, pastas de frutos secos, leche en polvo, estabilizantes precisos, salsas/remolinos o cocción suave si mejora la textura).',
+      '- Incluye detalles de textura, emulsión y mix-ins artesanales para un resultado de heladería.',
     ].join('\n');
   }
   return [
-    'NIVEL DE COMPLEJIDAD: INTERMEDIO / CASERO:',
-    '- Usa entre 5 y 7 ingredientes accesibles (puedes incluir pudín instantáneo o queso crema para más cremosidad y 1 o 2 mix-ins).',
+    'NIVEL DE COMPLEJIDAD: INTERMEDIO / CASERO (ESTRICTO):',
+    '- El arreglo "ingredients" completo DEBE tener EXACTAMENTE entre 5 y 7 ingredientes accesibles (mínimo 5, máximo 7; puedes incluir pudín instantáneo o queso crema y 1 o 2 mix-ins).',
     '- Sin cocción complicada, preparación rápida en licuadora en 4 o 5 pasos claros.',
   ].join('\n');
+}
+
+function enforceSimpleIngredientCap(recipe: Recipe, complexity: RecipeComplexity = 'simple'): Recipe {
+  if (complexity !== 'simple' || recipe.ingredients.length <= 5) return recipe;
+  const withoutRespin = recipe.ingredients.filter((i) => i.group !== 'respin');
+  const trimmed = (withoutRespin.length >= 3 ? withoutRespin : recipe.ingredients).slice(0, 5);
+  return { ...recipe, ingredients: trimmed };
 }
 
 function getDietaryConstraintRules(dietaryGoals: string[] = []): string {
@@ -325,7 +344,8 @@ export async function generateDeluxeRecipe(
   model: string,
   options: GenerateRecipeOptions
 ): Promise<Recipe> {
-  const complexityRule = getComplexityInstruction(options.complexity || 'simple');
+  const level = options.complexity || 'simple';
+  const complexityRule = getComplexityInstruction(level);
   const dietaryRules = getDietaryConstraintRules(options.dietaryGoals);
   const system = [
     'Eres un maestro heladero especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso. Respeta estrictamente TODAS las reglas dietéticas y el nivel de complejidad solicitado.',
@@ -341,12 +361,14 @@ export async function generateDeluxeRecipe(
     options.dietaryGoals.length > 0 ? `Preferencias obligatorias: ${options.dietaryGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
     options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
+    getComplexityCountReminder(level),
   ]
     .filter(Boolean)
     .join('\n');
 
   const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
-  return normalizeGeneratedRecipe(raw);
+  const normalized = await normalizeGeneratedRecipe(raw);
+  return enforceSimpleIngredientCap(normalized, level);
 }
 
 export type RandomRecipeStyle =
