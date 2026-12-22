@@ -60,7 +60,7 @@ const GOOGLE_WEB_CLIENT_ID =
 
 export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: import.meta.env.VITE_GEMINI_API_KEY || '',
-  geminiModel: 'gemini-3.5-flash-lite',
+  geminiModel: 'auto-race',
   firebaseProjectId: DEFAULT_FIREBASE_PROJECT_ID,
   firebaseApiKey: DEFAULT_FIREBASE_API_KEY,
   syncCode: 'mi-cocina-creami',
@@ -86,7 +86,7 @@ export function loadSettings(): AppSettings {
       firebaseApiKey: parsed.firebaseApiKey?.trim() || DEFAULT_FIREBASE_API_KEY,
     };
     if (!merged.geminiModel || RETIRED_MODELS.has(merged.geminiModel)) {
-      merged.geminiModel = 'gemini-3.5-flash-lite';
+      merged.geminiModel = 'auto-race';
     }
     return merged;
   } catch {

@@ -460,20 +460,30 @@ export function SettingsView({
             </div>
           </div>
 
-          <div className="field" style={{ marginBottom: 14, maxWidth: 340 }}>
+          <div className="field" style={{ marginBottom: 14, maxWidth: 420 }}>
             <label className="field-label" htmlFor="set-gemini-model">
-              Velocidad / Modelo de IA
+              Motor / Modelo de IA
             </label>
             <select
               id="set-gemini-model"
               className="select"
               value={draft.geminiModel}
-              onChange={(e) => setDraft({ ...draft, geminiModel: e.target.value })}
+              onChange={(e) => {
+                const next = { ...draft, geminiModel: e.target.value };
+                setDraft(next);
+                onSaveSettings(next);
+              }}
             >
-              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Ultra rápido · Recomendado)</option>
-              <option value="gemini-3.8-flash">Gemini 3.8 Flash (Equilibrado)</option>
-              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Avanzado)</option>
+              <option value="auto-race">Automático — Carrera rápida (Gemini + OpenRouter · Recomendado)</option>
+              <option value="gemini-3.5-flash-lite">Google Gemini 3.5 Flash-Lite (Directo · Ultra rápido)</option>
+              <option value="gemini-4-hydrogen">Google Gemini 4 Hydrogen (Directo · Avanzado)</option>
+              <option value="google/gemma-4-26b-a4b-it:free">OpenRouter — Gemma 4 26B (Gratis · Rápido)</option>
+              <option value="google/gemma-4-31b-it:free">OpenRouter — Gemma 4 31B (Gratis · Detallado)</option>
+              <option value="openrouter/free">OpenRouter — Auto Gratis (openrouter/free)</option>
             </select>
+            <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+              Se guarda al instante. Si el modelo elegido llega a saturarse, el servidor cambia automáticamente a otro disponible.
+            </span>
           </div>
 
           <details>

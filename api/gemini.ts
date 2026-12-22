@@ -211,9 +211,50 @@ export default async function handler(req: any, res: any) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
     const systemInstruction = String(body.systemInstruction || '');
     const userPrompt = String(body.userPrompt || '');
+    const rawModel = String(body.model || 'auto-race').trim();
     const rawTemp = Number(body.temperature);
     const temperature = Number.isFinite(rawTemp) ? Math.min(1.3, Math.max(0.1, rawTemp)) : 0.7;
     const customOrModel = process.env.OPENROUTER_MODEL?.trim();
+
+    const isAutoRace =
+      !rawModel ||
+      rawModel === 'auto-race' ||
+      rawModel === 'gemini-3.8-flash' ||
+      rawModel === 'gemini-2.5-flash' ||
+      rawModel === 'gemini-2.0-flash';
+
+    // If the user explicitly selected a specific model in Settings, try it first
+    if (!isAutoRace) {
+      const isOpenRouterModel = rawModel.includes('/');
+      try {
+        if (isOpenRouterModel && openRouterKey) {
+          const picked = await callOpenRouterModel(
+            rawModel,
+            openRouterKey,
+            systemInstruction,
+            userPrompt,
+            temperature,
+            14000
+          );
+          res.status(200).json(picked);
+          return;
+        }
+        if (!isOpenRouterModel && geminiKey) {
+          const picked = await callGeminiModel(
+            rawModel,
+            geminiKey,
+            systemInstruction,
+            userPrompt,
+            temperature,
+            14000
+          );
+          res.status(200).json(picked);
+          return;
+        }
+      } catch {
+        // Selected model failed or timed out; fall through automatically to hybrid race
+      }
+    }
 
     // WAVE 1: Race the fastest models from BOTH providers in parallel (first valid JSON wins!)
     const wave1: Promise<AIResult>[] = [];

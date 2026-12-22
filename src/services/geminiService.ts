@@ -101,8 +101,8 @@ async function callGeminiJSON<T>(
   temperature = 0.7
 ): Promise<T> {
   const safeModel =
-    !model || model === 'gemini-2.5-flash' || model === 'gemini-2.0-flash'
-      ? 'gemini-3.5-flash-lite'
+    !model || model === 'gemini-2.5-flash' || model === 'gemini-2.0-flash' || model === 'gemini-3.8-flash'
+      ? 'auto-race'
       : model;
 
   // By default, route through our shared Vercel /api/gemini endpoint so NO user needs an API key
@@ -110,8 +110,10 @@ async function callGeminiJSON<T>(
     return callSharedGeminiProxy<T>(safeModel, systemInstruction, userPrompt, temperature);
   }
 
+  const directPrimary =
+    safeModel === 'auto-race' || safeModel.includes('/') ? 'gemini-3.5-flash-lite' : safeModel;
   const modelsToTry = Array.from(
-    new Set([safeModel, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'])
+    new Set([directPrimary, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'])
   );
 
   const sendDirect = (currentModel: string, withThinking: boolean) => {
