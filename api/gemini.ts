@@ -4,11 +4,12 @@ export const config = {
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
 interface AIResult {
   text: string;
   model: string;
-  provider: 'openrouter' | 'gemini';
+  provider: 'openrouter' | 'gemini' | 'groq';
 }
 
 async function fetchWithTimeout(
@@ -50,6 +51,51 @@ function extractValidJSONText(rawText: string): string | null {
     }
     return null;
   }
+}
+
+async function callGroqModel(
+  model: string,
+  groqKey: string,
+  systemInstruction: string,
+  userPrompt: string,
+  temperature: number,
+  timeoutMs: number
+): Promise<AIResult> {
+  const upstream = await fetchWithTimeout(
+    GROQ_URL,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        temperature,
+        max_tokens: 1400,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    },
+    timeoutMs
+  );
+
+  if (!upstream.ok) {
+    const errBody = (await upstream.json().catch(() => ({}))) as { error?: { message?: string } };
+    throw new Error(errBody?.error?.message || `Groq HTTP ${upstream.status}`);
+  }
+
+  const data = (await upstream.json()) as {
+    model?: string;
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const rawText = data?.choices?.[0]?.message?.content;
+  const validJson = rawText ? extractValidJSONText(rawText) : null;
+  if (!validJson) throw new Error('Groq devolvió respuesta inválida.');
+  return { text: validJson, model: data.model || model, provider: 'groq' };
 }
 
 async function callOpenRouterModel(
@@ -185,13 +231,18 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
+  const groqKey = process.env.GROQ_API_KEY?.trim();
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
 
   if (req.method === 'GET') {
     res.status(200).json({
-      configured: Boolean(openRouterKey || geminiKey),
-      provider: openRouterKey && geminiKey ? 'hybrid-race' : openRouterKey ? 'openrouter' : geminiKey ? 'gemini' : 'none',
+      configured: Boolean(groqKey || openRouterKey || geminiKey),
+      providers: [
+        ...(groqKey ? ['groq'] : []),
+        ...(geminiKey ? ['gemini'] : []),
+        ...(openRouterKey ? ['openrouter'] : []),
+      ],
     });
     return;
   }
@@ -201,9 +252,9 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  if (!openRouterKey && !geminiKey) {
+  if (!groqKey && !openRouterKey && !geminiKey) {
     res.status(500).json({
-      error: 'Configura OPENROUTER_API_KEY o GEMINI_API_KEY en las variables de entorno de Vercel.',
+      error: 'Configura GEMINI_API_KEY, OPENROUTER_API_KEY o GROQ_API_KEY en Vercel.',
     });
     return;
   }
@@ -215,97 +266,92 @@ export default async function handler(req: any, res: any) {
     const rawModel = String(body.model || 'auto-race').trim();
     const rawTemp = Number(body.temperature);
     const temperature = Number.isFinite(rawTemp) ? Math.min(1.3, Math.max(0.1, rawTemp)) : 0.7;
-    const customOrModel = process.env.OPENROUTER_MODEL?.trim();
 
-    const isAutoRace =
+    const isAuto =
       !rawModel ||
       rawModel === 'auto-race' ||
       rawModel === 'gemini-3.8-flash' ||
       rawModel === 'gemini-2.5-flash' ||
       rawModel === 'gemini-2.0-flash';
 
-    // If the user explicitly selected a specific model in Settings, try it first (9s max)
-    if (!isAutoRace) {
-      const isOpenRouterModel = rawModel.includes('/');
-      try {
-        if (isOpenRouterModel && openRouterKey) {
-          const picked = await callOpenRouterModel(
-            rawModel,
-            openRouterKey,
-            systemInstruction,
-            userPrompt,
-            temperature,
-            9000
-          );
-          res.status(200).json(picked);
-          return;
-        }
-        if (!isOpenRouterModel && geminiKey) {
-          const picked = await callGeminiModel(
-            rawModel,
-            geminiKey,
-            systemInstruction,
-            userPrompt,
-            temperature,
-            9000
-          );
-          res.status(200).json(picked);
-          return;
-        }
-      } catch {
-        // Selected model failed or timed out; fall through automatically to hybrid race
+    // Smart sequential failover: uses ONLY 1 provider per click when healthy so free daily quotas are NEVER wasted!
+    type Step = { name: string; run: () => Promise<AIResult> };
+    const chain: Step[] = [];
+    const seen = new Set<string>();
+    const pushStep = (key: string, run: () => Promise<AIResult>) => {
+      if (seen.has(key)) return;
+      seen.add(key);
+      chain.push({ name: key, run });
+    };
+
+    // 1. Honor explicit user selection first (if not auto)
+    if (!isAuto) {
+      if (rawModel.includes('/') && openRouterKey) {
+        pushStep(`or:${rawModel}`, () =>
+          callOpenRouterModel(rawModel, openRouterKey, systemInstruction, userPrompt, temperature, 9000)
+        );
+      } else if (!rawModel.includes('/') && geminiKey) {
+        pushStep(`gem:${rawModel}`, () =>
+          callGeminiModel(rawModel, geminiKey, systemInstruction, userPrompt, temperature, 9000)
+        );
       }
     }
 
-    // WAVE 1: Race the 3 fastest models across BOTH providers in parallel (7s max, first valid JSON wins!)
-    const wave1: Promise<AIResult>[] = [];
+    // 2. Groq (optional, 14,400 req/day free, <1s latency)
+    if (groqKey) {
+      pushStep('groq:llama-3.3-70b-versatile', () =>
+        callGroqModel(
+          'llama-3.3-70b-versatile',
+          groqKey,
+          systemInstruction,
+          userPrompt,
+          temperature,
+          7000
+        )
+      );
+    }
+
+    // 3. Gemini 3.5 Flash-Lite (fast ~2s, generous free daily quota)
     if (geminiKey) {
-      wave1.push(
+      pushStep('gem:gemini-3.5-flash-lite', () =>
         callGeminiModel(
           'gemini-3.5-flash-lite',
           geminiKey,
           systemInstruction,
           userPrompt,
           temperature,
-          7000
+          8000
         )
       );
     }
+
+    // 4. OpenRouter fast free models (only touched if Gemini fails/is overloaded!)
     if (openRouterKey) {
-      wave1.push(
-        callOpenRouterModel(
-          customOrModel || 'google/gemma-4-26b-a4b-it:free',
-          openRouterKey,
-          systemInstruction,
-          userPrompt,
-          temperature,
-          7000
-        )
-      );
-      wave1.push(
+      pushStep('or:nvidia/nemotron-3.5-lightning:free', () =>
         callOpenRouterModel(
           'nvidia/nemotron-3.5-lightning:free',
           openRouterKey,
           systemInstruction,
           userPrompt,
           temperature,
-          7000
+          8000
+        )
+      );
+      pushStep('or:google/gemma-4-26b-a4b-it:free', () =>
+        callOpenRouterModel(
+          'google/gemma-4-26b-a4b-it:free',
+          openRouterKey,
+          systemInstruction,
+          userPrompt,
+          temperature,
+          8000
         )
       );
     }
 
-    try {
-      const winner = await Promise.any(wave1);
-      res.status(200).json(winner);
-      return;
-    } catch {
-      // All Wave 1 lanes failed or timed out; proceed immediately to Wave 2
-    }
-
-    // WAVE 2: Race secondary backup models from BOTH providers in parallel (10s max)
-    const wave2: Promise<AIResult>[] = [];
+    // 5. Last-resort emergency backups
     if (geminiKey) {
-      wave2.push(
+      pushStep('gem:gemini-4-hydrogen', () =>
         callGeminiModel(
           'gemini-4-hydrogen',
           geminiKey,
@@ -317,7 +363,7 @@ export default async function handler(req: any, res: any) {
       );
     }
     if (openRouterKey) {
-      wave2.push(
+      pushStep('or:openrouter/free', () =>
         callOpenRouterModel(
           'openrouter/free',
           openRouterKey,
@@ -329,17 +375,18 @@ export default async function handler(req: any, res: any) {
       );
     }
 
-    try {
-      const winner = await Promise.any(wave2);
-      res.status(200).json(winner);
-      return;
-    } catch (aggErr) {
-      const msg =
-        aggErr instanceof AggregateError && aggErr.errors?.length
-          ? aggErr.errors.map((e: unknown) => (e instanceof Error ? e.message : String(e))).join(' | ')
-          : 'Los servidores de IA están saturados temporalmente. Intenta de nuevo en unos segundos.';
-      res.status(503).json({ error: msg });
+    let lastError = 'Los servidores gratuitos de IA están ocupados temporalmente. Intenta de nuevo en unos segundos.';
+    for (const step of chain) {
+      try {
+        const result = await step.run();
+        res.status(200).json(result);
+        return;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
     }
+
+    res.status(503).json({ error: lastError });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Error interno en /api/gemini',

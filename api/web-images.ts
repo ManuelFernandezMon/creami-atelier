@@ -148,6 +148,51 @@ async function searchWikimediaCommons(q: string): Promise<WebImageResult[]> {
     });
 }
 
+async function searchOpenverse(q: string): Promise<WebImageResult[]> {
+  const upstream = await fetch(
+    `https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=12`,
+    { headers: { Accept: 'application/json', 'User-Agent': 'CreamiAtelier/1.18' } }
+  );
+  if (!upstream.ok) return [];
+  const data = (await upstream.json()) as {
+    results?: Array<{ id: string; title?: string; thumbnail?: string; url?: string; source?: string }>;
+  };
+  return (data.results || [])
+    .filter((r) => r.thumbnail || r.url)
+    .map((r) => ({
+      id: `ov-${r.id}`,
+      url: r.url || r.thumbnail || '',
+      thumbnail: r.thumbnail || r.url || '',
+      title: r.title || q,
+      source: r.source ? `Web · ${r.source}` : 'Web',
+    }));
+}
+
+async function searchUnsplashExact(q: string, accessKey: string): Promise<WebImageResult[]> {
+  const upstream = await fetch(
+    `https://api.unsplash.com/search/photos?query=${encodeURIComponent(q)}&per_page=12&orientation=landscape`,
+    { headers: { Authorization: `Client-ID ${accessKey}`, Accept: 'application/json' } }
+  );
+  if (!upstream.ok) return [];
+  const data = (await upstream.json()) as {
+    results?: Array<{
+      id: string;
+      alt_description?: string | null;
+      user?: { name?: string };
+      urls?: { small?: string; regular?: string };
+    }>;
+  };
+  return (data.results || [])
+    .filter((p) => p.urls?.regular || p.urls?.small)
+    .map((p) => ({
+      id: `us-${p.id}`,
+      url: p.urls?.regular || p.urls?.small || '',
+      thumbnail: p.urls?.small || p.urls?.regular || '',
+      title: p.alt_description || q,
+      source: p.user?.name ? `${p.user.name} · Unsplash` : 'Unsplash',
+    }));
+}
+
 export default async function handler(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -160,6 +205,7 @@ export default async function handler(request: Request): Promise<Response> {
   const serperKey = process.env.SERPER_API_KEY?.trim();
   const googleKey = process.env.GOOGLE_SEARCH_API_KEY?.trim();
   const googleCx = process.env.GOOGLE_SEARCH_CX?.trim();
+  const unsplashKey = process.env.UNSPLASH_ACCESS_KEY?.trim();
   const hasGoogleEngine = Boolean(serperKey || (googleKey && googleCx));
 
   if (!q) {
@@ -186,7 +232,13 @@ export default async function handler(request: Request): Promise<Response> {
       photos = await searchGoogleCustomSearch(effectiveQuery, googleKey, googleCx);
       engine = 'google';
     } else {
-      photos = await searchWikimediaCommons(effectiveQuery);
+      photos = await searchWikimediaCommons(effectiveQuery).catch(() => []);
+      if (photos.length === 0) {
+        photos = await searchOpenverse(effectiveQuery).catch(() => []);
+      }
+      if (photos.length === 0 && unsplashKey) {
+        photos = await searchUnsplashExact(effectiveQuery, unsplashKey).catch(() => []);
+      }
       engine = 'web';
     }
 
@@ -195,17 +247,21 @@ export default async function handler(request: Request): Promise<Response> {
       { status: 200, headers: CORS_HEADERS }
     );
   } catch (err) {
-    // If Google engine fails, fall back cleanly to Wikimedia Commons
-    if (hasGoogleEngine) {
-      try {
-        const fallback = await searchWikimediaCommons(effectiveQuery);
-        return new Response(
-          JSON.stringify({ engine: 'web', hasGoogleEngine, photos: fallback }),
-          { status: 200, headers: CORS_HEADERS }
-        );
-      } catch {
-        // fall through to error
-      }
+    const fallback =
+      (await searchWikimediaCommons(effectiveQuery).catch(() => [])) ||
+      [];
+    if (fallback.length > 0) {
+      return new Response(
+        JSON.stringify({ engine: 'web', hasGoogleEngine, photos: fallback }),
+        { status: 200, headers: CORS_HEADERS }
+      );
+    }
+    const ovFallback = await searchOpenverse(effectiveQuery).catch(() => []);
+    if (ovFallback.length > 0) {
+      return new Response(
+        JSON.stringify({ engine: 'web', hasGoogleEngine, photos: ovFallback }),
+        { status: 200, headers: CORS_HEADERS }
+      );
     }
 
     return new Response(

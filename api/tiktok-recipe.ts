@@ -137,13 +137,17 @@ async function callGeminiMultimodal(
   parts: Array<Record<string, unknown>>
 ): Promise<{ text: string; model: string }> {
   const modelsToTry = Array.from(
-    new Set([requestedModel, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'])
+    new Set([
+      requestedModel === 'auto-race' || requestedModel.includes('/') ? 'gemini-3.5-flash-lite' : requestedModel,
+      'gemini-3.5-flash-lite',
+      'gemini-4-hydrogen',
+    ])
   );
 
   let lastError = 'No se pudo analizar el video con Google Gemini.';
 
   for (const model of modelsToTry) {
-    const send = (withThinking: boolean) => {
+    const send = async (withThinking: boolean) => {
       const generationConfig: Record<string, unknown> = {
         temperature: 0.25,
         maxOutputTokens: 2048,
@@ -153,47 +157,55 @@ async function callGeminiMultimodal(
         generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
       }
 
-      return fetch(`${GEMINI_BASE}/${model}:generateContent`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: 'user', parts }],
-          generationConfig,
-        }),
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 16000);
+      try {
+        return await fetch(`${GEMINI_BASE}/${model}:generateContent`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: 'user', parts }],
+            generationConfig,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
     };
 
-    let upstream = await send(true);
-    if (upstream.status === 400) {
-      upstream = await send(false);
-    }
+    try {
+      let upstream = await send(true);
+      if (upstream.status === 400) {
+        upstream = await send(false);
+      }
 
-    if (!upstream.ok) {
-      const errBody = (await upstream.json().catch(() => ({}))) as {
-        error?: { message?: string };
-      };
-      lastError = errBody?.error?.message || `HTTP ${upstream.status}`;
-      if (
-        upstream.status === 400 ||
-        upstream.status === 404 ||
-        upstream.status === 429 ||
-        upstream.status === 503
-      ) {
+      if (!upstream.ok) {
+        const errBody = (await upstream.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        lastError = errBody?.error?.message || `HTTP ${upstream.status}`;
         continue;
       }
-      throw new Error(lastError);
-    }
 
-    const data = (await upstream.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (text) {
-      return { text, model };
+      const data = (await upstream.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) {
+        return { text, model };
+      }
+    } catch (err) {
+      lastError =
+        err instanceof Error && err.name === 'AbortError'
+          ? `Tiempo agotado analizando video en ${model}`
+          : err instanceof Error
+          ? err.message
+          : lastError;
     }
   }
 

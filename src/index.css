@@ -184,6 +184,14 @@ code {
   text-transform: uppercase;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 420px) {
+  .brand-sub {
+    display: none;
+  }
 }
 
 .desktop-nav {
