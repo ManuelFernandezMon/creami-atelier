@@ -1237,9 +1237,14 @@ code {
   animation: action-item-in 0.28s ease both;
   animation-delay: calc(0.05s + var(--i) * 0.035s);
 }
-.action-item:hover,
 .action-item:focus-visible {
   background: var(--bg-linen);
+}
+/* Mouse only: on touch screens hover would stick to the option under the finger. */
+@media (hover: hover) {
+  .action-item:hover {
+    background: var(--bg-linen);
+  }
 }
 .action-item:active {
   transform: scale(0.98);
