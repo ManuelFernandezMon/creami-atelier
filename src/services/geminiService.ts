@@ -313,7 +313,7 @@ function getDietaryConstraintRules(dietaryGoals: string[] = []): string {
   const rules: string[] = [];
   if (dietaryGoals.includes('Sin Azúcar')) {
     rules.push(
-      'REGLA INQUEBRANTABLE — SIN AZÚCAR AÑADIDA: PROHIBIDO poner azúcar blanca, azúcar morena, azúcar glas, miel, jarabe de maple, sirope de agave, leche condensada azucarada ni mermeladas con azúcar en "ingredients". Usa ÚNICAMENTE edulcorantes sin calorías/sin azúcar (stevia, monk fruit / fruto del monje, sucralosa / Splenda, eritritol o alulosa) o el dulzor natural de la fruta.'
+      'REGLA INQUEBRANTABLE — SIN AZÚCAR (ENDULZADO CON SUSTITUTO 0 CAL / 0 AZÚCAR): PROHIBIDO usar azúcar blanca, azúcar morena, azúcar glas, miel, jarabe de maple, sirope de agave, leche condensada azucarada ni mermeladas con azúcar. SÍ debes endulzar bien la receta para que quede rica usando un sustituto 0 calorías y 0 azúcares como monk fruit (fruto del monje), stevia, Splenda (sucralosa), eritritol o alulosa (ej. "2–3 cdas de monk fruit o endulzante 0 cal al gusto").'
     );
   }
   if (dietaryGoals.includes('Bajo en Calorías')) {
