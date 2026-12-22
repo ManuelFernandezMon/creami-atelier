@@ -18,7 +18,6 @@ import {
 } from 'firebase/auth';
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   getFirestore,
@@ -28,6 +27,7 @@ import {
 import type { AppSettings, Recipe } from '../types/recipe';
 import { STARTER_RECIPES } from '../data/starterRecipes';
 import { isNativeAndroid } from './updateService';
+import { sanitizeRecipe, sanitizeRecipes } from './recipeSanitizer';
 
 interface GoogleAuthNativePlugin {
   signIn(options: { clientId: string }): Promise<{
@@ -41,6 +41,21 @@ const GoogleAuthNative = registerPlugin<GoogleAuthNativePlugin>('GoogleAuth');
 
 const RECIPES_KEY = 'creami_atelier_recipes_v1';
 const SETTINGS_KEY = 'creami_atelier_settings_v1';
+const OWNER_KEY = 'creami_atelier_owner_v1';
+const DELETED_KEY = 'creami_atelier_deleted_v1';
+
+/** recipeId -> ISO date of deletion */
+type Tombstones = Record<string, string>;
+
+/** localStorage writes throw when the quota is full; report it instead of crashing. */
+function safeSetItem(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export interface CloudUser {
   uid: string;
@@ -95,25 +110,87 @@ export function loadSettings(): AppSettings {
 }
 
 export function saveSettings(settings: AppSettings): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  safeSetItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
 export function loadLocalRecipes(): Recipe[] {
-  try {
-    const raw = localStorage.getItem(RECIPES_KEY);
-    if (!raw) {
-      localStorage.setItem(RECIPES_KEY, JSON.stringify(STARTER_RECIPES));
-      return STARTER_RECIPES;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : STARTER_RECIPES;
-  } catch {
+  const raw = localStorage.getItem(RECIPES_KEY);
+  if (raw === null) {
+    safeSetItem(RECIPES_KEY, JSON.stringify(STARTER_RECIPES));
     return STARTER_RECIPES;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    // An empty list is valid: the user deleted everything on purpose.
+    if (Array.isArray(parsed)) return sanitizeRecipes(parsed);
+  } catch {
+    // fall through to the backup below
+  }
+  safeSetItem(`${RECIPES_KEY}:corrupt-backup`, raw);
+  return STARTER_RECIPES;
+}
+
+export function saveLocalRecipes(recipes: Recipe[]): boolean {
+  return safeSetItem(RECIPES_KEY, JSON.stringify(recipes));
+}
+
+function loadTombstones(): Tombstones {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DELETED_KEY) || '{}');
+    return parsed && typeof parsed === 'object' ? (parsed as Tombstones) : {};
+  } catch {
+    return {};
   }
 }
 
-export function saveLocalRecipes(recipes: Recipe[]): void {
-  localStorage.setItem(RECIPES_KEY, JSON.stringify(recipes));
+function saveTombstones(deleted: Tombstones): void {
+  safeSetItem(DELETED_KEY, JSON.stringify(deleted));
+}
+
+/** Remember a deletion, even when signed out or offline, so sync does not bring it back. */
+export function rememberDeletedRecipe(recipeId: string): void {
+  saveTombstones({ ...loadTombstones(), [recipeId]: new Date().toISOString() });
+}
+
+/**
+ * Keeps each account's recipes apart on a shared device. Recipes created before anyone
+ * signed in are adopted by the first account. When a different account signs in, the
+ * previous list is set aside (and restored when that account returns).
+ * Returns the list that belongs to `userId`, or null if nothing changed.
+ */
+export function switchLocalOwner(userId: string): Recipe[] | null {
+  const owner = localStorage.getItem(OWNER_KEY);
+  if (owner === userId) return null;
+  if (!owner) {
+    safeSetItem(OWNER_KEY, userId);
+    return null;
+  }
+
+  const current = loadLocalRecipes();
+  const stored =
+    safeSetItem(`${RECIPES_KEY}:${owner}`, JSON.stringify(current)) &&
+    safeSetItem(`${DELETED_KEY}:${owner}`, JSON.stringify(loadTombstones()));
+  if (!stored) {
+    throw new Error(
+      'No hay espacio para guardar las recetas de la otra cuenta. Exporta un respaldo y libera espacio antes de cambiar de cuenta.'
+    );
+  }
+
+  let next: Recipe[] = STARTER_RECIPES;
+  const saved = localStorage.getItem(`${RECIPES_KEY}:${userId}`);
+  if (saved !== null) {
+    try {
+      next = sanitizeRecipes(JSON.parse(saved));
+    } catch {
+      next = STARTER_RECIPES;
+    }
+    localStorage.removeItem(`${RECIPES_KEY}:${userId}`);
+  }
+  saveLocalRecipes(next);
+  safeSetItem(DELETED_KEY, localStorage.getItem(`${DELETED_KEY}:${userId}`) || '{}');
+  localStorage.removeItem(`${DELETED_KEY}:${userId}`);
+  safeSetItem(OWNER_KEY, userId);
+  return next;
 }
 
 /* Firebase App + Auth (Google + Email/Password) + Firestore (Plan Spark 100% Gratis) */
@@ -265,6 +342,13 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   return out as T;
 }
 
+function assertOwner(userId: string): void {
+  const owner = localStorage.getItem(OWNER_KEY);
+  if (owner && owner !== userId) {
+    throw new Error('Las recetas de este dispositivo pertenecen a otra cuenta. Vuelve a iniciar sesión.');
+  }
+}
+
 export async function pushRecipeToCloud(
   recipe: Recipe,
   settings: AppSettings,
@@ -272,8 +356,14 @@ export async function pushRecipeToCloud(
 ): Promise<void> {
   const fb = getFirebaseServices(settings);
   if (!fb || !userId) return;
+  assertOwner(userId);
   const ref = doc(fb.db, 'users', userId, 'recipes', recipe.id);
   await setDoc(ref, stripUndefined(recipe as unknown as Record<string, unknown>), { merge: true });
+}
+
+/** A deletion is stored as a small marker so other devices learn about it. */
+function tombstoneDoc(id: string, deletedAt: string) {
+  return { id, deletedAt, updatedAt: deletedAt };
 }
 
 export async function deleteRecipeFromCloud(
@@ -283,12 +373,14 @@ export async function deleteRecipeFromCloud(
 ): Promise<void> {
   const fb = getFirebaseServices(settings);
   if (!fb || !userId) return;
-  const ref = doc(fb.db, 'users', userId, 'recipes', recipeId);
-  await deleteDoc(ref);
+  assertOwner(userId);
+  const deletedAt = loadTombstones()[recipeId] || new Date().toISOString();
+  await setDoc(doc(fb.db, 'users', userId, 'recipes', recipeId), tombstoneDoc(recipeId, deletedAt));
 }
 
+const time = (value?: string) => new Date(value || 0).getTime() || 0;
+
 export async function syncAllWithCloud(
-  localRecipes: Recipe[],
   settings: AppSettings,
   userId?: string | null
 ): Promise<{ merged: Recipe[]; pushed: number; pulled: number }> {
@@ -303,60 +395,74 @@ export async function syncAllWithCloud(
   const colRef = collection(fb.db, 'users', userId, 'recipes');
   const snapshot = await getDocs(colRef);
 
+  // Read local data only after the network call, so edits made while waiting are kept.
+  assertOwner(userId);
+  const localMap = new Map<string, Recipe>(loadLocalRecipes().map((r) => [r.id, r]));
+  const deleted = loadTombstones();
+
   const remoteMap = new Map<string, Recipe>();
+  const remoteDeleted: Tombstones = {};
   snapshot.forEach((docSnap) => {
-    const data = docSnap.data() as Recipe;
-    if (data && data.title) {
-      remoteMap.set(docSnap.id, { ...data, id: docSnap.id });
+    const data = docSnap.data() as Partial<Recipe> & { deletedAt?: string };
+    // An edit made after the deletion brings the recipe back.
+    if (data?.deletedAt && time(data.updatedAt) <= time(data.deletedAt)) {
+      remoteDeleted[docSnap.id] = data.deletedAt;
+      return;
     }
+    const recipe = sanitizeRecipe({ ...data, id: docSnap.id });
+    if (recipe) remoteMap.set(docSnap.id, recipe);
   });
 
-  const localMap = new Map<string, Recipe>(localRecipes.map((r) => [r.id, r]));
   const mergedMap = new Map<string, Recipe>();
   const toPush: Recipe[] = [];
+  const toDelete: string[] = [];
   let pulled = 0;
 
-  const allIds = new Set([...localMap.keys(), ...remoteMap.keys()]);
+  const allIds = new Set([...localMap.keys(), ...remoteMap.keys(), ...Object.keys(deleted)]);
   for (const id of allIds) {
     const local = localMap.get(id);
     const remote = remoteMap.get(id);
-    if (local && !remote) {
-      mergedMap.set(id, local);
+    const newest = local && remote
+      ? (time(local.updatedAt) >= time(remote.updatedAt) ? local : remote)
+      : local || remote;
+    const deletedAt =
+      time(deleted[id]) >= time(remoteDeleted[id]) ? deleted[id] : remoteDeleted[id];
+
+    if (deletedAt && (!newest || time(newest.updatedAt) <= time(deletedAt))) {
+      deleted[id] = deletedAt;
+      if (!remoteDeleted[id]) toDelete.push(id);
+      continue;
+    }
+    if (!newest) continue;
+
+    delete deleted[id];
+    mergedMap.set(id, newest);
+    if (newest === local && (!remote || local.updatedAt !== remote.updatedAt)) {
       toPush.push(local);
-    } else if (!local && remote) {
-      mergedMap.set(id, remote);
+    } else if (newest === remote) {
       pulled++;
-    } else if (local && remote) {
-      const localTime = new Date(local.updatedAt || 0).getTime();
-      const remoteTime = new Date(remote.updatedAt || 0).getTime();
-      if (localTime >= remoteTime) {
-        mergedMap.set(id, local);
-        if (local.updatedAt !== remote.updatedAt) {
-          toPush.push(local);
-        }
-      } else {
-        mergedMap.set(id, remote);
-        pulled++;
-      }
     }
   }
 
-  if (toPush.length > 0) {
-    await Promise.all(
-      toPush.map((r) =>
-        setDoc(
-          doc(fb.db, 'users', userId, 'recipes', r.id),
-          stripUndefined(r as unknown as Record<string, unknown>),
-          { merge: true }
-        )
-      )
-    );
-  }
-
   const merged = Array.from(mergedMap.values()).sort(
-    (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
+    (a, b) => time(b.updatedAt) - time(a.updatedAt)
   );
   saveLocalRecipes(merged);
+  saveTombstones(deleted);
+
+  await Promise.all([
+    ...toPush.map((r) =>
+      // No merge: this also clears the deletion marker of a recipe that was brought back.
+      setDoc(
+        doc(fb.db, 'users', userId, 'recipes', r.id),
+        stripUndefined(r as unknown as Record<string, unknown>)
+      )
+    ),
+    ...toDelete.map((id) =>
+      setDoc(doc(fb.db, 'users', userId, 'recipes', id), tombstoneDoc(id, deleted[id]))
+    ),
+  ]);
+
   return { merged, pushed: toPush.length, pulled };
 }
 

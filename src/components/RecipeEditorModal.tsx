@@ -3,6 +3,7 @@ import { Image as ImageIcon, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import type { DeluxeProgram, Ingredient, Recipe, SpinMode } from '../types/recipe';
 import { DELUXE_PROGRAMS, DIETARY_TAGS, PRESET_IMAGES } from '../types/recipe';
 import { ImagePickerModal, type ImagePickerTab } from './ImagePickerModal';
+import { useDismiss } from '../hooks';
 
 interface RecipeEditorModalProps {
   initialRecipe?: Recipe | null;
@@ -51,6 +52,19 @@ export function RecipeEditorModal({
   const [fat, setFat] = useState(initialRecipe?.macros.fat ?? 0);
   const [sugar, setSugar] = useState(initialRecipe?.macros.sugar ?? 0);
   const [estimating, setEstimating] = useState(false);
+
+  // Snapshot of every editable value, to know whether closing would lose work.
+  const formState = JSON.stringify([
+    title, subtitle, program, spinMode, freezeHours, respinCount, servings, imageUrl,
+    notes, tags, ingredients, stepsText, calories, protein, carbs, fat, sugar,
+  ]);
+  const [initialState] = useState(formState);
+  const requestClose = () => {
+    if (formState === initialState || window.confirm('¿Descartar los cambios sin guardar?')) {
+      onClose();
+    }
+  };
+  useDismiss(requestClose);
 
   const addIngredient = () => {
     setIngredients((prev) => [
@@ -134,13 +148,13 @@ export function RecipeEditorModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Editor de receta">
+    <div className="modal-backdrop" onClick={requestClose} role="dialog" aria-modal="true" aria-label="Editor de receta">
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.35rem', margin: 0 }}>
             {initialRecipe ? 'Editar Receta' : 'Nueva Receta Deluxe 24 oz'}
           </h2>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Cerrar">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={requestClose} aria-label="Cerrar">
             <X size={18} />
           </button>
         </div>
@@ -484,7 +498,7 @@ export function RecipeEditorModal({
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 10 }}>
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
+              <button type="button" className="btn btn-secondary" onClick={requestClose}>
                 Cancelar
               </button>
               <button type="submit" className="btn btn-primary">

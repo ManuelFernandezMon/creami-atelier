@@ -1,3 +1,5 @@
+import { guard } from './_guard.js';
+
 export const config = {
   maxDuration: 60,
 };
@@ -45,6 +47,7 @@ async function fetchTikTokMetadata(tiktokUrl: string): Promise<TikTokMetadata> {
           Accept: 'application/json',
           'User-Agent': 'Mozilla/5.0 (compatible; CreamiAtelier/1.11)',
         },
+        signal: AbortSignal.timeout(7000),
       }
     );
     if (tikwmRes.ok) {
@@ -78,7 +81,7 @@ async function fetchTikTokMetadata(tiktokUrl: string): Promise<TikTokMetadata> {
   // Fallback: Official TikTok oEmbed (caption + author + thumbnail)
   const oembedRes = await fetch(
     `https://www.tiktok.com/oembed?url=${encodeURIComponent(tiktokUrl)}`,
-    { headers: { Accept: 'application/json' } }
+    { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) }
   );
   if (oembedRes.ok) {
     const data = (await oembedRes.json()) as {
@@ -111,6 +114,7 @@ async function downloadMediaAsBase64(
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
+      signal: AbortSignal.timeout(10000), // also covers downloading the body
     });
     if (!res.ok) return null;
 
@@ -134,7 +138,8 @@ async function callGeminiMultimodal(
   apiKey: string,
   requestedModel: string,
   systemInstruction: string,
-  parts: Array<Record<string, unknown>>
+  parts: Array<Record<string, unknown>>,
+  deadline: number
 ): Promise<{ text: string; model: string }> {
   const modelsToTry = Array.from(
     new Set([
@@ -147,6 +152,7 @@ async function callGeminiMultimodal(
   let lastError = 'No se pudo analizar el video con Google Gemini.';
 
   for (const model of modelsToTry) {
+    if (deadline - Date.now() < 3000) break;
     const send = async (withThinking: boolean) => {
       const generationConfig: Record<string, unknown> = {
         temperature: 0.25,
@@ -158,9 +164,12 @@ async function callGeminiMultimodal(
       }
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 16000);
+      const timer = setTimeout(
+        () => controller.abort(),
+        Math.max(1, Math.min(16000, deadline - Date.now()))
+      );
       try {
-        return await fetch(`${GEMINI_BASE}/${model}:generateContent`, {
+        const reply = await fetch(`${GEMINI_BASE}/${model}:generateContent`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -173,6 +182,9 @@ async function callGeminiMultimodal(
           }),
           signal: controller.signal,
         });
+        // Read the body before clearing the timer, so a stalled reply is aborted too.
+        const replyBody = await reply.arrayBuffer();
+        return new Response(replyBody, { status: reply.status, headers: reply.headers });
       } finally {
         clearTimeout(timer);
       }
@@ -214,9 +226,7 @@ async function callGeminiMultimodal(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (!guard(req, res)) return;
 
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -233,6 +243,9 @@ export default async function handler(req: any, res: any) {
     res.status(500).json({ error: 'GEMINI_API_KEY no está configurada en Vercel.' });
     return;
   }
+
+  // Leave a margin before Vercel's 60s limit so the app always gets an answer.
+  const deadline = Date.now() + 52_000;
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
@@ -321,7 +334,8 @@ Responde ÚNICAMENTE con un objeto JSON válido en español (sin markdown extra)
       apiKey,
       requestedModel,
       systemInstruction,
-      parts
+      parts,
+      deadline
     );
 
     const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();

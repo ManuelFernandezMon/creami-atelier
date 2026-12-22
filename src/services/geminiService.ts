@@ -148,15 +148,21 @@ async function callGeminiJSON<T>(
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
         generationConfig,
       }),
+      signal: AbortSignal.timeout(20000),
     });
   };
 
   for (const currentModel of modelsToTry) {
-    let response = await sendDirect(currentModel, true);
+    let response: Response;
+    try {
+      response = await sendDirect(currentModel, true);
 
-    // Some models reject thinkingConfig with HTTP 400; retry cleanly without it
-    if (response.status === 400) {
-      response = await sendDirect(currentModel, false);
+      // Some models reject thinkingConfig with HTTP 400; retry cleanly without it
+      if (response.status === 400) {
+        response = await sendDirect(currentModel, false);
+      }
+    } catch {
+      break; // timeout or network error: use the shared proxy
     }
 
     if (!response.ok) {
@@ -215,7 +221,12 @@ async function normalizeGeneratedRecipe(raw: Record<string, unknown>): Promise<R
     ? (raw.program as DeluxeProgram)
     : 'Lite Ice Cream';
   const title = String(raw.title || 'Receta Ninja Creami Deluxe');
-  const rawIngredients = Array.isArray(raw.ingredients) ? raw.ingredients : [];
+  const rawIngredients = (Array.isArray(raw.ingredients) ? raw.ingredients : []).filter(
+    (ing) => ing && typeof ing === 'object'
+  );
+  if (rawIngredients.length === 0) {
+    throw new Error('La IA devolvió una receta incompleta. Intenta de nuevo.');
+  }
   const imageQuery =
     typeof raw.imageQuery === 'string' && raw.imageQuery.trim()
       ? raw.imageQuery.trim()
@@ -303,11 +314,26 @@ function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): stri
   ].join('\n');
 }
 
-function enforceSimpleIngredientCap(recipe: Recipe, complexity: RecipeComplexity = 'simple'): Recipe {
-  if (complexity !== 'simple' || recipe.ingredients.length <= 5) return recipe;
-  const withoutRespin = recipe.ingredients.filter((i) => i.group !== 'respin');
-  const trimmed = (withoutRespin.length >= 3 ? withoutRespin : recipe.ingredients).slice(0, 5);
-  return { ...recipe, ingredients: trimmed };
+/**
+ * The "simple" level allows 5 ingredients. If the AI returns more, ask once again.
+ * Ingredients are never deleted afterwards, because the steps and macros depend on them.
+ */
+async function requestRecipe(
+  complexity: RecipeComplexity,
+  request: (correction: string) => Promise<Record<string, unknown>>
+): Promise<Recipe> {
+  const first = await normalizeGeneratedRecipe(await request(''));
+  if (complexity !== 'simple' || first.ingredients.length <= 5) return first;
+  try {
+    const second = await normalizeGeneratedRecipe(
+      await request(
+        `\nCORRECCIÓN: tu respuesta anterior tenía ${first.ingredients.length} ingredientes. Devuelve como máximo 5, con los pasos y macros coherentes.`
+      )
+    );
+    return second.ingredients.length < first.ingredients.length ? second : first;
+  } catch {
+    return first;
+  }
 }
 
 function getDietaryConstraintRules(dietaryGoals: string[] = []): string {
@@ -367,9 +393,9 @@ export async function generateDeluxeRecipe(
     .filter(Boolean)
     .join('\n');
 
-  const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
-  const normalized = await normalizeGeneratedRecipe(raw);
-  return enforceSimpleIngredientCap(normalized, level);
+  return requestRecipe(level, (correction) =>
+    callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction)
+  );
 }
 
 export type RandomRecipeStyle =
@@ -534,15 +560,9 @@ REGLAS CRÍTICAS:
     .filter(Boolean)
     .join('\n');
 
-  const raw = await callGeminiJSON<Record<string, unknown>>(
-    apiKey,
-    model,
-    system,
-    userPrompt,
-    0.85
+  const recipe = await requestRecipe(options.complexity || 'simple', (correction) =>
+    callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction, 0.85)
   );
-  const normalized = await normalizeGeneratedRecipe(raw);
-  const recipe = enforceSimpleIngredientCap(normalized, options.complexity || 'simple');
   saveRecentRandomTitle(recipe.title);
   return recipe;
 }
@@ -557,9 +577,9 @@ export async function adaptRecipeToDeluxe(
   const system = `Eres un experto en adaptar recetas tradicionales de helado o recetas de Ninja Creami estándar (16 oz) a la Ninja Creami Deluxe (24 oz / 710 ml). Mantienes el sabor original, escalas las cantidades para el vaso de 24 oz (1.5x si venía de 16 oz), eliges el programa Deluxe correcto y ajustas la preparación al nivel de complejidad elegido.\n${complexityRule}\n${RECIPE_JSON_SCHEMA_NOTE}`;
   const userPrompt = `Adapta la siguiente receta a un vaso Ninja Creami Deluxe de 24 oz (710 ml) y explica en "notes" qué ajustes hiciste.\n${getComplexityCountReminder(complexity)}\n\n${rawRecipeText}`;
 
-  const raw = await callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt);
-  const normalized = await normalizeGeneratedRecipe(raw);
-  return enforceSimpleIngredientCap(normalized, complexity);
+  return requestRecipe(complexity, (correction) =>
+    callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction)
+  );
 }
 
 export interface TikTokImportResult {
@@ -642,7 +662,11 @@ export async function diagnoseTexture(
 }`;
 
   const userPrompt = `Síntoma principal: ${symptom}\nDetalles de la receta o lo que pasó: ${details || 'Sin detalles adicionales.'}`;
-  return callGeminiJSON<TextureDiagnosis>(apiKey, model, system, userPrompt);
+  const result = await callGeminiJSON<TextureDiagnosis>(apiKey, model, system, userPrompt);
+  if (!result?.cause || !Array.isArray(result.immediateFix) || !Array.isArray(result.nextBatchTips)) {
+    throw new Error('La IA devolvió un diagnóstico incompleto. Intenta de nuevo.');
+  }
+  return result;
 }
 
 export async function calculateMacros(
@@ -661,7 +685,16 @@ export async function calculateMacros(
 }`;
 
   const userPrompt = `Ingredientes para un vaso Ninja Creami Deluxe (dividido en ${servings} porciones):\n${ingredientsText}`;
-  return callGeminiJSON<MacroEstimateResult>(apiKey, model, system, userPrompt);
+  const result = await callGeminiJSON<MacroEstimateResult>(apiKey, model, system, userPrompt);
+  const complete = (m?: MacroEstimateResult['totalPint']) =>
+    Boolean(m) &&
+    (['calories', 'protein', 'carbs', 'fat', 'sugar'] as const).every((k) =>
+      Number.isFinite(Number(m?.[k]))
+    );
+  if (!complete(result?.totalPint) || !complete(result?.perServing)) {
+    throw new Error('La IA devolvió macros incompletos. Intenta de nuevo.');
+  }
+  return result;
 }
 
 export async function testGeminiConnection(apiKey: string, model: string): Promise<{ ok: boolean; message: string }> {

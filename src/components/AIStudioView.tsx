@@ -84,7 +84,7 @@ export function AIStudioView({
   const [complexity, setComplexity] = useState<RecipeComplexity>('simple');
   const [randomStyle, setRandomStyle] = useState<RandomRecipeStyle>('any');
   const [recentRandomTitles, setRecentRandomTitles] = useState<string[]>([]);
-  const [dietGoals, setDietGoals] = useState<string[]>(['Alto en Proteína']);
+  const [dietGoals, setDietGoals] = useState<string[]>([]);
   const [maxCalories, setMaxCalories] = useState('');
   const [minProtein, setMinProtein] = useState('');
   const [generatedRecipe, setGeneratedRecipe] = useState<Recipe | null>(null);

@@ -29,9 +29,12 @@ import {
   signOutUser,
   subscribeToAuth,
   syncAllWithCloud,
+  rememberDeletedRecipe,
+  switchLocalOwner,
   type CloudUser,
 } from './services/storageService';
 import { calculateMacros } from './services/geminiService';
+import { sanitizeRecipes } from './services/recipeSanitizer';
 import {
   checkGitHubReleaseUpdate,
   isNativeAndroid,
@@ -46,6 +49,9 @@ import { UpdateBanner } from './components/UpdateBanner';
 
 type ActiveTab = 'library' | 'explore' | 'ai' | 'settings';
 type SortOption = 'recent' | 'rating' | 'protein' | 'calories';
+
+/** Lowercase without accents, so "proteina" finds "Proteína". */
+const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
@@ -119,8 +125,16 @@ export function App() {
 
   // Persist locally whenever recipes change
   useEffect(() => {
-    saveLocalRecipes(recipes);
+    if (!saveLocalRecipes(recipes)) {
+      showToast('Sin espacio: este cambio no se guardó. Exporta un respaldo y borra algunas fotos.');
+    }
   }, [recipes]);
+
+  // Show the signed-in account's own recipes, never another account's.
+  const adoptAccount = (uid: string) => {
+    const switched = switchLocalOwner(uid);
+    if (switched) setRecipes(switched);
+  };
 
   // Subscribe to Firebase Google Authentication whenever Firebase settings change
   useEffect(() => {
@@ -130,10 +144,17 @@ export function App() {
       return;
     }
     const unsub = subscribeToAuth(settings, (user) => {
+      try {
+        if (user) adoptAccount(user.uid);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'No se pudo cambiar de cuenta.');
+        signOutUser(settings).catch(() => {});
+        return;
+      }
       setCurrentUser(user);
       if (user && settings.autoSync) {
         setSyncState('syncing');
-        syncAllWithCloud(loadLocalRecipes(), settings, user.uid)
+        syncAllWithCloud(settings, user.uid)
           .then(({ merged }) => {
             setRecipes(merged);
             setSyncState('synced');
@@ -150,10 +171,11 @@ export function App() {
   const handleSignInGoogle = async () => {
     try {
       const user = await signInWithGoogle(settings);
+      adoptAccount(user.uid);
       setCurrentUser(user);
       showToast(`¡Hola, ${user.displayName}! Sincronizando tus recetas...`);
       setSyncState('syncing');
-      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings, user.uid);
+      const { merged, pushed, pulled } = await syncAllWithCloud(settings, user.uid);
       setRecipes(merged);
       setSyncState('synced');
       showToast(`Cuenta conectada (${pushed} subidas, ${pulled} descargadas)`);
@@ -167,9 +189,10 @@ export function App() {
   const handleSignInEmail = async (email: string, password: string) => {
     try {
       const user = await signInWithEmail(settings, email, password);
+      adoptAccount(user.uid);
       setCurrentUser(user);
       setSyncState('syncing');
-      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings, user.uid);
+      const { merged, pushed, pulled } = await syncAllWithCloud(settings, user.uid);
       setRecipes(merged);
       setSyncState('synced');
       showToast(`¡Hola, ${user.displayName}! (${pushed} subidas, ${pulled} descargadas)`);
@@ -182,9 +205,10 @@ export function App() {
   const handleRegisterEmail = async (email: string, password: string) => {
     try {
       const user = await registerWithEmail(settings, email, password);
+      adoptAccount(user.uid);
       setCurrentUser(user);
       setSyncState('syncing');
-      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings, user.uid);
+      const { merged, pushed, pulled } = await syncAllWithCloud(settings, user.uid);
       setRecipes(merged);
       setSyncState('synced');
       showToast(`Cuenta creada (${pushed} subidas, ${pulled} descargadas)`);
@@ -205,7 +229,7 @@ export function App() {
     if (!isCloudConfigured(settings) || !currentUser) return;
     setSyncState('syncing');
     try {
-      const { merged, pushed, pulled } = await syncAllWithCloud(recipes, settings, currentUser.uid);
+      const { merged, pushed, pulled } = await syncAllWithCloud(settings, currentUser.uid);
       setRecipes(merged);
       setSyncState('synced');
       if (!silent) {
@@ -248,6 +272,7 @@ export function App() {
   };
 
   const handleDeleteRecipe = async (id: string) => {
+    rememberDeletedRecipe(id);
     setRecipes((prev) => prev.filter((r) => r.id !== id));
     setViewingRecipeId(null);
     showToast('Receta eliminada');
@@ -260,43 +285,26 @@ export function App() {
     }
   };
 
+  // Build the new recipe outside setState so the same object can be sent to the cloud.
+  const patchRecipe = (id: string, patch: (r: Recipe) => Partial<Recipe>) => {
+    const current = recipes.find((r) => r.id === id);
+    if (!current) return false;
+    const updated: Recipe = { ...current, ...patch(current), updatedAt: new Date().toISOString() };
+    setRecipes((prev) => prev.map((r) => (r.id === id ? updated : r)));
+    syncSingleRecipe(updated);
+    return true;
+  };
+
   const handleToggleFavorite = (id: string) => {
-    let updated: Recipe | undefined;
-    setRecipes((prev) =>
-      prev.map((r) => {
-        if (r.id !== id) return r;
-        updated = { ...r, isFavorite: !r.isFavorite, updatedAt: new Date().toISOString() };
-        return updated;
-      })
-    );
-    if (updated) syncSingleRecipe(updated);
+    patchRecipe(id, (r) => ({ isFavorite: !r.isFavorite }));
   };
 
   const handleRateRecipe = (id: string, rating: number) => {
-    let updated: Recipe | undefined;
-    setRecipes((prev) =>
-      prev.map((r) => {
-        if (r.id !== id) return r;
-        updated = { ...r, rating, updatedAt: new Date().toISOString() };
-        return updated;
-      })
-    );
-    if (updated) syncSingleRecipe(updated);
+    patchRecipe(id, () => ({ rating }));
   };
 
   const handleUpdateRecipeImage = (id: string, imageUrl: string) => {
-    let updated: Recipe | undefined;
-    setRecipes((prev) =>
-      prev.map((r) => {
-        if (r.id !== id) return r;
-        updated = { ...r, imageUrl, updatedAt: new Date().toISOString() };
-        return updated;
-      })
-    );
-    if (updated) {
-      showToast('Foto de receta actualizada');
-      syncSingleRecipe(updated);
-    }
+    if (patchRecipe(id, () => ({ imageUrl }))) showToast('Foto de receta actualizada');
   };
 
   const handleEstimateMacrosForEditor = async (ingredientsText: string, servings: number) => {
@@ -340,31 +348,35 @@ export function App() {
     }
   };
 
-  const handleImportRecipes = (imported: Recipe[]) => {
+  const handleImportRecipes = (imported: unknown[]) => {
+    const valid = sanitizeRecipes(imported).map((r) => ({
+      ...r,
+      // Importing is a fresh edit, so it wins over an earlier deletion.
+      updatedAt: new Date().toISOString(),
+    }));
     setRecipes((prev) => {
       const byId = new Map(prev.map((r) => [r.id, r]));
-      for (const rec of imported) {
-        if (rec && rec.id && rec.title) {
-          byId.set(rec.id, rec);
-        }
-      }
+      for (const rec of valid) byId.set(rec.id, rec);
       return Array.from(byId.values());
     });
-    showToast(`${imported.length} recetas importadas`);
+    const skipped = imported.length - valid.length;
+    showToast(
+      `${valid.length} recetas importadas${skipped ? ` (${skipped} omitidas por estar incompletas)` : ''}`
+    );
   };
 
   const filteredRecipes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = fold(searchQuery.trim());
     return recipes
       .filter((r) => {
         if (selectedProgram !== 'Todos' && r.program !== selectedProgram) return false;
         if (onlyFavorites && !r.isFavorite) return false;
         if (onlyHighProtein && r.macros.protein < 25 && !r.tags.includes('Alto en Proteína')) return false;
         if (!q) return true;
-        const inTitle = r.title.toLowerCase().includes(q) || r.subtitle.toLowerCase().includes(q);
-        const inTags = r.tags.some((t) => t.toLowerCase().includes(q));
-        const inIngredients = r.ingredients.some((i) => i.item.toLowerCase().includes(q));
-        return inTitle || inTags || inIngredients || r.program.toLowerCase().includes(q);
+        const inTitle = fold(r.title).includes(q) || fold(r.subtitle).includes(q);
+        const inTags = r.tags.some((t) => fold(t).includes(q));
+        const inIngredients = r.ingredients.some((i) => fold(i.item).includes(q));
+        return inTitle || inTags || inIngredients || fold(r.program).includes(q);
       })
       .sort((a, b) => {
         if (sortBy === 'rating') return b.rating - a.rating;
@@ -580,7 +592,7 @@ export function App() {
                 >
                   +25g Proteína
                 </button>
-                {DELUXE_PROGRAMS.slice(0, 7).map((prog) => (
+                {DELUXE_PROGRAMS.map((prog) => (
                   <button
                     key={prog}
                     type="button"
@@ -708,7 +720,7 @@ export function App() {
               <div>
                 <h1 className="page-title">Explorar Nuevas Recetas</h1>
                 <p className="page-lead">
-                  Ideas virales y exclusivas para los 11 programas de la Ninja Creami Deluxe. Toca cualquiera para generarla al instante con medidas exactas de 24 oz.
+                  Ideas virales y exclusivas para los {DELUXE_PROGRAMS.length} programas de la Ninja Creami Deluxe. Toca cualquiera para generarla al instante con medidas exactas de 24 oz.
                 </p>
               </div>
             </div>
@@ -741,7 +753,8 @@ export function App() {
         )}
 
         {/* VIEW 3: GEMINI AI STUDIO */}
-        {activeTab === 'ai' && (
+        {/* Stays mounted so an unsaved generated recipe is not lost when changing screens. */}
+        <div hidden={activeTab !== 'ai'}>
           <AIStudioView
             settings={settings}
             existingRecipeTitles={recipes.map((r) => r.title)}
@@ -750,7 +763,7 @@ export function App() {
             onSaveRecipe={handleSaveRecipe}
             onOpenSettings={() => setActiveTab('settings')}
           />
-        )}
+        </div>
 
         {/* VIEW 4: SETTINGS & CLOUD */}
         {activeTab === 'settings' && (

@@ -1,3 +1,5 @@
+import { guard } from './_guard.js';
+
 export const config = {
   maxDuration: 60,
 };
@@ -20,7 +22,10 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    // Read the body inside the timeout too: a provider can send headers and then stall.
+    const body = await res.arrayBuffer();
+    return new Response(body, { status: res.status, headers: res.headers });
   } finally {
     clearTimeout(timer);
   }
@@ -72,7 +77,10 @@ async function callGroqModel(
       body: JSON.stringify({
         model,
         temperature,
-        max_tokens: 1400,
+        // gpt-oss is a reasoning model: keep reasoning short and leave room for it.
+        reasoning_effort: 'low',
+        include_reasoning: false,
+        max_completion_tokens: 3000,
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: systemInstruction },
@@ -222,9 +230,7 @@ async function callGeminiModel(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (!guard(req, res)) return;
 
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -263,6 +269,10 @@ export default async function handler(req: any, res: any) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
     const systemInstruction = String(body.systemInstruction || '');
     const userPrompt = String(body.userPrompt || '');
+    if (systemInstruction.length + userPrompt.length > 20_000) {
+      res.status(413).json({ error: 'El texto es demasiado largo. Acórtalo e intenta de nuevo.' });
+      return;
+    }
     const rawModel = String(body.model || 'auto-race').trim();
     const rawTemp = Number(body.temperature);
     const temperature = Number.isFinite(rawTemp) ? Math.min(1.3, Math.max(0.1, rawTemp)) : 0.7;
@@ -276,6 +286,9 @@ export default async function handler(req: any, res: any) {
 
     // Smart sequential failover: uses ONLY 1 provider per click when healthy so free daily quotas are NEVER wasted!
     type Step = { name: string; run: () => Promise<AIResult> };
+    // The app gives up after 38s, so the whole failover chain must finish before that.
+    const deadline = Date.now() + 34_000;
+    const budget = (ms: number) => Math.max(1, Math.min(ms, deadline - Date.now()));
     const chain: Step[] = [];
     const seen = new Set<string>();
     const pushStep = (key: string, run: () => Promise<AIResult>) => {
@@ -288,25 +301,25 @@ export default async function handler(req: any, res: any) {
     if (!isAuto) {
       if (rawModel.includes('/') && openRouterKey) {
         pushStep(`or:${rawModel}`, () =>
-          callOpenRouterModel(rawModel, openRouterKey, systemInstruction, userPrompt, temperature, 9000)
+          callOpenRouterModel(rawModel, openRouterKey, systemInstruction, userPrompt, temperature, budget(9000))
         );
       } else if (!rawModel.includes('/') && geminiKey) {
         pushStep(`gem:${rawModel}`, () =>
-          callGeminiModel(rawModel, geminiKey, systemInstruction, userPrompt, temperature, 9000)
+          callGeminiModel(rawModel, geminiKey, systemInstruction, userPrompt, temperature, budget(9000))
         );
       }
     }
 
     // 2. Groq (optional, 14,400 req/day free, <1s latency)
     if (groqKey) {
-      pushStep('groq:llama-3.3-70b-versatile', () =>
+      pushStep('groq:openai/gpt-oss-120b', () =>
         callGroqModel(
-          'llama-3.3-70b-versatile',
+          'openai/gpt-oss-120b',
           groqKey,
           systemInstruction,
           userPrompt,
           temperature,
-          7000
+          budget(7000)
         )
       );
     }
@@ -320,7 +333,7 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          8000
+          budget(8000)
         )
       );
     }
@@ -334,7 +347,7 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          8000
+          budget(8000)
         )
       );
       pushStep('or:google/gemma-4-26b-a4b-it:free', () =>
@@ -344,7 +357,7 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          8000
+          budget(8000)
         )
       );
     }
@@ -358,7 +371,7 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          10000
+          budget(10000)
         )
       );
     }
@@ -370,13 +383,14 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          10000
+          budget(10000)
         )
       );
     }
 
     let lastError = 'Los servidores gratuitos de IA están ocupados temporalmente. Intenta de nuevo en unos segundos.';
     for (const step of chain) {
+      if (Date.now() >= deadline) break;
       try {
         const result = await step.run();
         res.status(200).json(result);

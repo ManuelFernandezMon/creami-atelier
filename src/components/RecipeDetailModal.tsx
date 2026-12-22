@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { Recipe } from '../types/recipe';
 import { ImagePickerModal } from './ImagePickerModal';
+import { useDismiss } from '../hooks';
 
 interface RecipeDetailModalProps {
   recipe: Recipe;
@@ -42,6 +43,7 @@ export function RecipeDetailModal({
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [macroMode, setMacroMode] = useState<'pint' | 'serving'>('pint');
   const [showImagePicker, setShowImagePicker] = useState(false);
+  useDismiss(onClose);
 
   const toggleIngredient = (id: string) => {
     setCheckedIds((prev) => {

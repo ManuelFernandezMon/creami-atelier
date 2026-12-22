@@ -33,7 +33,7 @@ interface SettingsViewProps {
   onSignOut: () => Promise<void>;
   onSyncNow: () => Promise<void>;
   onCheckUpdates: () => Promise<string>;
-  onImportRecipes: (imported: Recipe[]) => void;
+  onImportRecipes: (imported: unknown[]) => void;
   isSyncing: boolean;
 }
 
@@ -166,12 +166,15 @@ export function SettingsView({
         const parsed = JSON.parse(String(reader.result));
         if (Array.isArray(parsed)) {
           onImportRecipes(parsed);
+        } else {
+          alert('El archivo debe contener una lista de recetas.');
         }
       } catch {
         alert('El archivo JSON no es válido.');
       }
     };
     reader.readAsText(file);
+    e.target.value = ''; // allow choosing the same file again
   };
 
   const cloudReady = isCloudConfigured(draft);

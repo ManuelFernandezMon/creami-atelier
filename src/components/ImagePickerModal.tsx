@@ -21,6 +21,7 @@ import {
   type PexelsPhotoResult,
   type WebImageResult,
 } from '../services/imageService';
+import { useDismiss } from '../hooks';
 
 export type ImagePickerTab = 'gallery' | 'google' | 'pexels' | 'camera' | 'url';
 
@@ -100,6 +101,8 @@ export function ImagePickerModal({
     }
   };
 
+  useDismiss(onClose);
+
   useEffect(() => {
     if (tab === 'pexels' && !searchedOnce && searchTerm.trim()) {
       runPexelsSearch(searchTerm);
@@ -134,7 +137,16 @@ export function ImagePickerModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Elegir foto de receta">
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Elegir foto de receta"
+    >
       <div className="modal-panel" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
