@@ -57,39 +57,51 @@ async function callSharedGeminiProxy<T>(
   userPrompt: string,
   temperature = 0.7
 ): Promise<T> {
-  let proxyRes: Response | null = null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
-  try {
-    proxyRes = await fetch(getGeminiProxyUrl(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: safeModel,
-        systemInstruction,
-        userPrompt,
-        temperature,
-      }),
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error('La solicitud tardó demasiado. Intenta de nuevo.');
+  const attempt = async (modelToSend: string): Promise<{ ok: boolean; status: number; data?: { text?: string; error?: string }; aborted?: boolean }> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 38000);
+    try {
+      const proxyRes = await fetch(getGeminiProxyUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: modelToSend,
+          systemInstruction,
+          userPrompt,
+          temperature,
+        }),
+        signal: controller.signal,
+      });
+      const data = (await proxyRes.json().catch(() => ({}))) as { text?: string; error?: string };
+      return { ok: proxyRes.ok, status: proxyRes.status, data };
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return { ok: false, status: 504, aborted: true };
+      }
+      throw new Error('Sin conexión a internet. Verifica tu señal e intenta de nuevo.');
+    } finally {
+      clearTimeout(timer);
     }
-    throw new Error('Sin conexión a internet. Verifica tu señal e intenta de nuevo.');
-  } finally {
-    clearTimeout(timer);
+  };
+
+  let res = await attempt(safeModel);
+
+  // If the first attempt timed out or hit 503/504, silently retry once using auto-race
+  if (!res.ok && (res.aborted || res.status === 503 || res.status === 504 || res.status === 502)) {
+    res = await attempt('auto-race');
   }
 
-  if (proxyRes.ok) {
-    const data = (await proxyRes.json()) as { text?: string };
-    if (data.text) return parseGeminiJSON<T>(data.text);
+  if (res.ok && res.data?.text) {
+    return parseGeminiJSON<T>(res.data.text);
   }
 
-  const errBody = await proxyRes.json().catch(() => ({}));
+  if (res.aborted) {
+    throw new Error('La conexión está lenta en este momento. Intenta de nuevo.');
+  }
+
   throw new Error(
-    (errBody as { error?: string }).error ||
-      `No se pudo conectar con Chef IA (HTTP ${proxyRes.status}). Intenta de nuevo.`
+    res.data?.error ||
+      `No se pudo conectar con Chef IA (HTTP ${res.status}). Intenta de nuevo.`
   );
 }
 
@@ -423,11 +435,12 @@ export async function generateRandomDeluxeRecipe(
     new Set([...persistedRecent, ...(options.excludeTitles || [])])
   ).slice(0, 30);
 
-  const system = `Eres un maestro heladero súper creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
-Tu misión es INVENTAR LIBREMENTE una receta nueva, original y deliciosa desde cero — eligiendo tú mismo los sabores, frutas, bases y combinaciones que mejor encajen con el estilo pedido y el nivel de complejidad.
-REGLA ANTI-REPETICIÓN CRÍTICA:
-- Explora libremente todo el universo de sabores (cítricos, bayas, frutas de hueso, tropicales, especias, postres, frutos secos, chocolates, café, té, hierbas aromáticas, lácteos, etc.).
-- PROHIBIDO repetir cualquiera de las recetas ya generadas o sus ingredientes protagonistas principales (no repitas el mismo fruto o combinación dos veces).
+  const system = `Eres un maestro heladero creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
+Tu misión es INVENTAR LIBREMENTE una receta nueva, rica y original — con un toque creativo y apetecible, pero realista y práctica para hacer en casa.
+REGLAS CRÍTICAS:
+- USA SIEMPRE INGREDIENTES NORMALES DE SUPERMERCADO (frutas frescas o congeladas comunes, leches, crema, yogurt griego, queso crema, cacao, chocolates o galletas comerciales, dulce de leche, mantequilla de maní, coco, café, vainilla, canela, miel, limón, etc.).
+- PROHIBIDO usar ingredientes raros, pretenciosos o difíciles de hallar en un supermercado normal (NADA de sal rosa del Himalaya, agua de rosas, lavanda, cardamomo, azafrán, yuzu, sésamo negro, tahini, trufa, flores comestibles, pimienta rosa ni especias exóticas raras). Si necesitas una pizca de sal, usa simplemente "sal" común (o no la pongas).
+- PROHIBIDO repetir cualquiera de las recetas ya generadas o sus ingredientes protagonistas principales.
 ${complexityRule}
 ${RECIPE_JSON_SCHEMA_NOTE}`;
 
@@ -439,8 +452,8 @@ ${RECIPE_JSON_SCHEMA_NOTE}`;
     options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
     avoidList.length > 0
       ? `RECETAS YA USADAS (PROHIBIDO repetir estos títulos o sus sabores/ingredientes protagonistas): ${avoidList.join(' | ')}.`
-      : 'Sorpréndeme con un sabor que NO sea el cliché más común.',
-    `Crea ahora una receta completamente diferente e inesperada (variación creativa ${Date.now() % 10000}).`,
+      : 'Sorpréndeme con una combinación creativa pero hecha con ingredientes fáciles de comprar en cualquier supermercado.',
+    `Crea ahora una receta diferente, deliciosa y realista (variación ${Date.now() % 10000}).`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -450,7 +463,7 @@ ${RECIPE_JSON_SCHEMA_NOTE}`;
     model,
     system,
     userPrompt,
-    1.1
+    0.85
   );
   const recipe = await normalizeGeneratedRecipe(raw);
   saveRecentRandomTitle(recipe.title);

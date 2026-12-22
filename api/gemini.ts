@@ -223,7 +223,7 @@ export default async function handler(req: any, res: any) {
       rawModel === 'gemini-2.5-flash' ||
       rawModel === 'gemini-2.0-flash';
 
-    // If the user explicitly selected a specific model in Settings, try it first
+    // If the user explicitly selected a specific model in Settings, try it first (9s max)
     if (!isAutoRace) {
       const isOpenRouterModel = rawModel.includes('/');
       try {
@@ -234,7 +234,7 @@ export default async function handler(req: any, res: any) {
             systemInstruction,
             userPrompt,
             temperature,
-            14000
+            9000
           );
           res.status(200).json(picked);
           return;
@@ -246,7 +246,7 @@ export default async function handler(req: any, res: any) {
             systemInstruction,
             userPrompt,
             temperature,
-            14000
+            9000
           );
           res.status(200).json(picked);
           return;
@@ -256,7 +256,7 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    // WAVE 1: Race the fastest models from BOTH providers in parallel (first valid JSON wins!)
+    // WAVE 1: Race the 3 fastest models across BOTH providers in parallel (7s max, first valid JSON wins!)
     const wave1: Promise<AIResult>[] = [];
     if (geminiKey) {
       wave1.push(
@@ -266,7 +266,7 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          9000
+          7000
         )
       );
     }
@@ -278,7 +278,17 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          9000
+          7000
+        )
+      );
+      wave1.push(
+        callOpenRouterModel(
+          'nvidia/nemotron-3.5-lightning:free',
+          openRouterKey,
+          systemInstruction,
+          userPrompt,
+          temperature,
+          7000
         )
       );
     }
@@ -288,10 +298,10 @@ export default async function handler(req: any, res: any) {
       res.status(200).json(winner);
       return;
     } catch {
-      // Both Wave 1 lanes failed or timed out; proceed immediately to Wave 2
+      // All Wave 1 lanes failed or timed out; proceed immediately to Wave 2
     }
 
-    // WAVE 2: Race secondary backup models from BOTH providers in parallel
+    // WAVE 2: Race secondary backup models from BOTH providers in parallel (10s max)
     const wave2: Promise<AIResult>[] = [];
     if (geminiKey) {
       wave2.push(
@@ -301,7 +311,7 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          14000
+          10000
         )
       );
     }
@@ -313,7 +323,7 @@ export default async function handler(req: any, res: any) {
           systemInstruction,
           userPrompt,
           temperature,
-          14000
+          10000
         )
       );
     }
