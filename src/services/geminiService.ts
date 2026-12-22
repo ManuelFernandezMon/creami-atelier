@@ -527,6 +527,7 @@ REGLAS CRÍTICAS:
     avoidList.length > 0
       ? `RECETAS YA USADAS (PROHIBIDO repetir estos títulos o sus sabores/ingredientes protagonistas): ${avoidList.join(' | ')}.`
       : 'Sorpréndeme con una combinación creativa pero hecha con ingredientes fáciles de comprar en cualquier supermercado.',
+    getComplexityCountReminder(options.complexity || 'simple'),
     `Crea ahora una receta diferente, deliciosa y realista (variación ${Date.now() % 10000}).`,
   ]
     .filter(Boolean)
@@ -539,7 +540,8 @@ REGLAS CRÍTICAS:
     userPrompt,
     0.85
   );
-  const recipe = await normalizeGeneratedRecipe(raw);
+  const normalized = await normalizeGeneratedRecipe(raw);
+  const recipe = enforceSimpleIngredientCap(normalized, options.complexity || 'simple');
   saveRecentRandomTitle(recipe.title);
   return recipe;
 }
