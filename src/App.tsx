@@ -46,6 +46,8 @@ import { RecipeEditorModal } from './components/RecipeEditorModal';
 import { AIStudioView } from './components/AIStudioView';
 import { SettingsView } from './components/SettingsView';
 import { UpdateBanner } from './components/UpdateBanner';
+import { RecipeActionMenu } from './components/RecipeActionMenu';
+import { useLongPress } from './useLongPress';
 
 type ActiveTab = 'library' | 'explore' | 'ai' | 'settings';
 type SortOption = 'recent' | 'rating' | 'protein' | 'calories';
@@ -70,6 +72,9 @@ export function App() {
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | undefined>(undefined);
+
+  const [menuRecipeId, setMenuRecipeId] = useState<string | null>(null);
+  const cardPress = useLongPress(setMenuRecipeId, setViewingRecipeId);
 
   // Auth, sync & update status
   const [currentUser, setCurrentUser] = useState<CloudUser | null>(null);
@@ -391,6 +396,55 @@ export function App() {
     [recipes, viewingRecipeId]
   );
 
+  const menuRecipe = recipes.find((r) => r.id === menuRecipeId) || null;
+
+  const handleEditRecipe = (recipe: Recipe) => {
+    setViewingRecipeId(null);
+    setEditingRecipe(recipe);
+    setIsEditorOpen(true);
+  };
+
+  const handleDuplicateRecipe = (recipe: Recipe) => {
+    const now = new Date().toISOString();
+    const copy: Recipe = {
+      ...recipe,
+      id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `${recipe.title} (copia)`,
+      isFavorite: false,
+      rating: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setRecipes((prev) => [copy, ...prev]);
+    showToast('Receta duplicada');
+    syncSingleRecipe(copy);
+  };
+
+  const handleShareRecipe = async (recipe: Recipe) => {
+    const text = [
+      `${recipe.title} (Ninja Creami Deluxe, ${recipe.program})`,
+      '',
+      'Ingredientes:',
+      ...recipe.ingredients.map((i) => `- ${[i.amount, i.unit, i.item].filter(Boolean).join(' ')}`),
+      '',
+      'Preparación:',
+      ...recipe.steps.map((step, n) => `${n + 1}. ${step}`),
+    ].join('\n');
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: recipe.title, text });
+      } else {
+        await navigator.clipboard.writeText(text);
+        showToast('Receta copiada: pégala donde quieras');
+      }
+    } catch (err) {
+      // Closing the share dialog is not an error.
+      if (!(err instanceof Error && err.name === 'AbortError')) {
+        showToast('No se pudo compartir la receta.');
+      }
+    }
+  };
+
   const launchIdeaInAI = (ideaPrompt: string) => {
     setAiInitialPrompt(ideaPrompt);
     setActiveTab('ai');
@@ -641,7 +695,7 @@ export function App() {
                   <article
                     key={recipe.id}
                     className="recipe-card"
-                    onClick={() => setViewingRecipeId(recipe.id)}
+                    {...cardPress(recipe.id)}
                   >
                     <div className="recipe-media">
                       <img
@@ -825,17 +879,28 @@ export function App() {
         <RecipeDetailModal
           recipe={viewingRecipe}
           onClose={() => setViewingRecipeId(null)}
-          onEdit={(rec) => {
-            setViewingRecipeId(null);
-            setEditingRecipe(rec);
-            setIsEditorOpen(true);
-          }}
+          onEdit={handleEditRecipe}
           onDelete={handleDeleteRecipe}
           onToggleFavorite={handleToggleFavorite}
           onRate={handleRateRecipe}
           onUpdateImage={handleUpdateRecipeImage}
           onRecalculateMacros={handleRecalculateMacros}
           isCalculatingMacros={isCalculatingMacros}
+        />
+      )}
+
+      {menuRecipe && (
+        <RecipeActionMenu
+          recipe={menuRecipe}
+          onClose={() => setMenuRecipeId(null)}
+          onOpen={(r) => setViewingRecipeId(r.id)}
+          onToggleFavorite={(r) => handleToggleFavorite(r.id)}
+          onEdit={handleEditRecipe}
+          onDuplicate={handleDuplicateRecipe}
+          onShare={handleShareRecipe}
+          onDelete={(r) => {
+            if (window.confirm(`¿Eliminar "${r.title}" de tu recetario?`)) handleDeleteRecipe(r.id);
+          }}
         />
       )}
 
