@@ -321,17 +321,65 @@ function hasUnwantedProteinPowder(recipe: Recipe): boolean {
   return recipe.ingredients.some((ing) => PROTEIN_POWDER_REGEX.test(ing.item));
 }
 
+const PROMPT_STOPWORDS = new Set([
+  'tengo', 'quiero', 'hacer', 'crea', 'crear', 'dame', 'dime', 'receta', 'recetas',
+  'helado', 'helados', 'sorbete', 'gelato', 'creami', 'ninja', 'deluxe', 'vaso',
+  'para', 'pero', 'como', 'algo', 'mucho', 'poco', 'menos', 'super', 'súper',
+  'cremoso', 'cremosa', 'rico', 'rica', 'delicioso', 'deliciosa', 'suave', 'frio',
+  'fria', 'dulce', 'sabor', 'sabores', 'ingrediente', 'ingredientes', 'mano', 'casa',
+  'calorias', 'kcal', 'azucar', 'proteina', 'grasa', 'bajo', 'baja', 'alto', 'alta',
+  'libre', 'lactosa', 'vegano', 'vegana', 'saludable', 'facil', 'rapido', 'basico',
+  'gourmet', 'estilo', 'tipo', 'usando', 'usar', 'puede', 'puedo', 'unas', 'unos',
+  'esta', 'este', 'esto', 'todo', 'toda', 'todos', 'todas', 'aqui', 'ahora', 'hoy',
+  'quede', 'salga', 'nada', 'solo', 'bueno', 'buena', 'mejor', 'fresco', 'fresca',
+  'natural', 'casero', 'casera', 'ligero', 'ligera', 'normal', 'clasico', 'clasica',
+  'mezc', 'base', 'leche', 'agua', 'crema',
+]);
+
+function foldText(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function extractPromptKeywords(prompt: string): string[] {
+  const words = foldText(prompt)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !PROMPT_STOPWORDS.has(w));
+  return Array.from(new Set(words)).slice(0, 6);
+}
+
+function getMissingPromptKeywords(recipe: Recipe, keywords: string[]): string[] {
+  if (keywords.length === 0) return [];
+  const haystack = foldText(
+    [recipe.title, recipe.subtitle, ...recipe.ingredients.map((i) => i.item)].join(' ')
+  );
+  // Match by word prefix (min 4 chars) to tolerate singular/plural (e.g. fresa/fresas, galleta/galletas)
+  return keywords.filter((kw) => {
+    const stem = kw.length > 5 ? kw.slice(0, -1) : kw;
+    return !haystack.includes(stem);
+  });
+}
+
 /**
  * Asks the AI once more when the reply breaks a rule: more than 5 ingredients on the
- * "simple" level, a different program than the one the user chose, or protein powder
- * when the user did not ask for a high-protein recipe.
+ * "simple" level, a different program than the one the user chose, protein powder
+ * when not requested, or ignoring the user's requested ingredients/flavors.
  */
 async function requestRecipe(
   complexity: RecipeComplexity,
   request: (correction: string) => Promise<Record<string, unknown>>,
-  guards: { program?: DeluxeProgram; forbidProteinPowder?: boolean } = {}
+  guards: {
+    program?: DeluxeProgram;
+    forbidProteinPowder?: boolean;
+    requiredPrompt?: string;
+  } = {}
 ): Promise<Recipe> {
-  const { program, forbidProteinPowder } = guards;
+  const { program, forbidProteinPowder, requiredPrompt } = guards;
+  const promptKeywords = requiredPrompt ? extractPromptKeywords(requiredPrompt) : [];
+
   const attempt = async (correction: string) => {
     const raw = await request(correction);
     const rightProgram =
@@ -344,18 +392,35 @@ async function requestRecipe(
       };
     }
     const unwantedProtein = Boolean(forbidProteinPowder && hasUnwantedProteinPowder(recipe));
+    const missingKeywords = getMissingPromptKeywords(recipe, promptKeywords);
+    // Flag off-topic if 1-2 keywords were given and ANY is missing, or if >50% of keywords are missing
+    const offTopic =
+      promptKeywords.length > 0 &&
+      (promptKeywords.length <= 2
+        ? missingKeywords.length > 0
+        : missingKeywords.length > Math.floor(promptKeywords.length / 2));
+
     return {
       recipe: program && rightProgram ? { ...recipe, program } : recipe,
       rightProgram,
       tooLong: complexity === 'simple' && recipe.ingredients.length > 5,
       unwantedProtein,
+      offTopic,
+      missingKeywords,
     };
   };
 
   const first = await attempt('');
-  if (first.rightProgram && !first.tooLong && !first.unwantedProtein) return first.recipe;
+  if (first.rightProgram && !first.tooLong && !first.unwantedProtein && !first.offTopic) {
+    return first.recipe;
+  }
 
   const corrections: string[] = [];
+  if (first.offTopic) {
+    corrections.push(
+      `tu respuesta anterior IGNORÓ lo que pidió el usuario ("${requiredPrompt}"). Faltan: ${first.missingKeywords.join(', ')}. DEBES crear una receta protagonizada EXACTAMENTE por "${requiredPrompt}" e incluir esos ingredientes tal cual en "ingredients" y en el título, SIN sustituirlos por otros sabores.`
+    );
+  }
   if (first.tooLong) {
     corrections.push(
       `tu respuesta anterior tenía ${first.recipe.ingredients.length} ingredientes. Devuelve como máximo 5, con los pasos y macros coherentes.`
@@ -383,8 +448,10 @@ async function requestRecipe(
   if (usable.length === 0) {
     throw new Error(`La IA no logró crear la receta para el programa ${program}. Intenta de nuevo.`);
   }
-  const cleanProtein = usable.filter((r) => !r.unwantedProtein);
-  const pool = cleanProtein.length > 0 ? cleanProtein : usable;
+  const onTopic = usable.filter((r) => !r.offTopic);
+  const topicPool = onTopic.length > 0 ? onTopic : usable;
+  const cleanProtein = topicPool.filter((r) => !r.unwantedProtein);
+  const pool = cleanProtein.length > 0 ? cleanProtein : topicPool;
   return pool.reduce((best, r) =>
     r.recipe.ingredients.length < best.recipe.ingredients.length ? r : best
   ).recipe;
@@ -442,7 +509,12 @@ export async function generateDeluxeRecipe(
   const explicitProgram =
     options.program && options.program !== 'Auto' ? options.program : undefined;
   const system = [
-    'Eres un maestro heladero especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso. Respeta estrictamente TODAS las reglas dietéticas y el nivel de complejidad solicitado.',
+    `Eres un maestro heladero especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso.
+REGLA INQUEBRANTABLE — FIDELIDAD A LA SOLICITUD DEL USUARIO:
+- TODOS los ingredientes y/o sabores que el usuario mencione en su solicitud DEBEN ser el protagonista principal de la receta y aparecer explícitamente con ese mismo nombre en el título y en el arreglo "ingredients".
+- PROHIBIDO ignorar, cambiar o sustituir lo que pidió el usuario por otro sabor o ingrediente diferente (por ejemplo, si el usuario dice "tengo rompope", la receta DEBE ser Helado de Rompope llevando rompope como ingrediente principal — NUNCA lo cambies por ron con frutos rojos ni por otro sabor no pedido).
+- Si el usuario menciona una bebida cremosa o licor (ej. rompope, ponche crema, Baileys, ron, amaretto), úsalo tal cual en proporción adecuada para que congele bien en la Ninja Creami Deluxe y acompáñalo solo con ingredientes complementarios naturales (ej. leche, crema, vainilla, canela).
+- Respeta estrictamente TODAS las reglas dietéticas y el nivel de complejidad solicitado.`,
     dietaryRules,
     complexityRule,
     RECIPE_JSON_SCHEMA_NOTE,
@@ -450,7 +522,7 @@ export async function generateDeluxeRecipe(
     .filter(Boolean)
     .join('\n');
   const userPrompt = [
-    `Solicitud del usuario: ${options.prompt}`,
+    `SOLICITUD OBLIGATORIA DEL USUARIO (usa exactamente estos ingredientes/sabores como protagonistas): ${options.prompt}`,
     explicitProgram ? `Programa preferido: ${explicitProgram}` : 'Elige el mejor programa Deluxe.',
     options.dietaryGoals.length > 0 ? `Preferencias obligatorias: ${options.dietaryGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
@@ -463,8 +535,12 @@ export async function generateDeluxeRecipe(
   return requestRecipe(
     level,
     (correction) =>
-      callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction),
-    { program: explicitProgram, forbidProteinPowder: !wantsHighProtein }
+      callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction, 0.55),
+    {
+      program: explicitProgram,
+      forbidProteinPowder: !wantsHighProtein,
+      requiredPrompt: options.prompt,
+    }
   );
 }
 
