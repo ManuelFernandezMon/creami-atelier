@@ -21,7 +21,7 @@ import type {
   RecipeComplexity,
   TextureDiagnosis,
 } from '../types/recipe';
-import { DELUXE_PROGRAMS, DIETARY_TAGS } from '../types/recipe';
+import { DELUXE_PROGRAMS, DELUXE_PROGRAM_DESCRIPTIONS, DIETARY_TAGS } from '../types/recipe';
 import {
   adaptRecipeToDeluxe,
   calculateMacros,
@@ -124,15 +124,6 @@ export function AIStudioView({
       onClearInitialPrompt?.();
     }
   }, [initialPrompt, onClearInitialPrompt]);
-
-  const randomPrograms =
-    RANDOM_RECIPE_STYLES.find((o) => o.value === randomStyle)?.programs ?? DELUXE_PROGRAMS;
-
-  const chooseRandomStyle = (style: RandomRecipeStyle) => {
-    setRandomStyle(style);
-    const allowed = RANDOM_RECIPE_STYLES.find((o) => o.value === style)?.programs;
-    if (randomProgram !== 'Auto' && !allowed?.includes(randomProgram)) setRandomProgram('Auto');
-  };
 
   const toggleGoal = (goal: string) => {
     setDietGoals((prev) => (prev.includes(goal) ? prev.filter((g) => g !== goal) : [...prev, goal]));
@@ -404,7 +395,7 @@ export function AIStudioView({
                   Receta Random
                 </div>
                 <span style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
-                  Elige el estilo y pulsa <strong>Random</strong> para sorprenderte con una receta nueva de 24 oz.
+                  Elige el <strong>sabor</strong> abajo y el <strong>modo de la máquina</strong> para definir la textura.
                 </span>
               </div>
               <button
@@ -418,35 +409,42 @@ export function AIStudioView({
               </button>
             </div>
 
-            <div className="tag-row" role="group" aria-label="Estilo de receta random">
-              {RANDOM_RECIPE_STYLES.map((styleOpt) => (
-                <button
-                  key={styleOpt.value}
-                  type="button"
-                  className={`chip ${randomStyle === styleOpt.value ? 'active' : ''}`}
-                  onClick={() => chooseRandomStyle(styleOpt.value)}
-                >
-                  {styleOpt.label}
-                </button>
-              ))}
+            <div className="field" style={{ gap: 6 }}>
+              <span className="field-label">Sabor</span>
+              <div className="tag-row" role="group" aria-label="Sabor de receta random">
+                {RANDOM_RECIPE_STYLES.map((styleOpt) => (
+                  <button
+                    key={styleOpt.value}
+                    type="button"
+                    className={`chip ${randomStyle === styleOpt.value ? 'active' : ''}`}
+                    onClick={() => setRandomStyle(styleOpt.value)}
+                  >
+                    {styleOpt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="random-prog">
-                Programa para Random
+                Modo / Textura (Programa Deluxe)
               </label>
               <CustomSelect<DeluxeProgram | 'Auto'>
                 id="random-prog"
-                title="Programa para Random"
+                title="Modo / Textura (Programa Deluxe)"
                 value={randomProgram}
                 onChange={(val) => setRandomProgram(val)}
                 options={[
                   {
                     value: 'Auto',
-                    label: 'Automático (según el estilo)',
-                    description: 'La IA elige el mejor programa para el estilo elegido',
+                    label: 'Automático (según el sabor)',
+                    description: 'La IA elige la mejor textura para el sabor elegido',
                   },
-                  ...randomPrograms.map((p) => ({ value: p, label: p })),
+                  ...DELUXE_PROGRAMS.map((p) => ({
+                    value: p,
+                    label: p,
+                    description: DELUXE_PROGRAM_DESCRIPTIONS[p],
+                  })),
                 ]}
               />
             </div>
@@ -482,7 +480,11 @@ export function AIStudioView({
                       label: 'Automático (recomendado)',
                       description: 'La IA elige el mejor programa según la receta',
                     },
-                    ...DELUXE_PROGRAMS.map((p) => ({ value: p, label: p })),
+                    ...DELUXE_PROGRAMS.map((p) => ({
+                      value: p,
+                      label: p,
+                      description: DELUXE_PROGRAM_DESCRIPTIONS[p],
+                    })),
                   ]}
                 />
               </div>

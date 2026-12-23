@@ -432,93 +432,88 @@ export async function generateDeluxeRecipe(
 
 export type RandomRecipeStyle =
   | 'any'
-  | 'ice-cream'
-  | 'healthy'
-  | 'sorbet'
-  | 'fruity'
-  | 'gelato'
+  | 'tropical'
+  | 'berries'
+  | 'citrus'
   | 'chocolate'
+  | 'cookies'
+  | 'nutty'
   | 'coffee'
-  | 'frozen-yogurt'
-  | 'slushi';
+  | 'dessert'
+  | 'vanilla'
+  | 'healthy';
 
 export const RANDOM_RECIPE_STYLES: Array<{
   value: RandomRecipeStyle;
   label: string;
   programHint: string;
   promptHint: string;
-  /** Deluxe programs that make sense for this style. */
-  programs: DeluxeProgram[];
 }> = [
   {
     value: 'any',
     label: 'Cualquiera',
-    programHint: 'Elige libremente el mejor programa Deluxe.',
-    promptHint: 'Sorpréndeme con un sabor creativo, delicioso y original para Ninja Creami Deluxe.',
-    programs: DELUXE_PROGRAMS,
+    programHint: 'Elige libremente el mejor programa Deluxe para este sabor.',
+    promptHint: 'Sorpréndeme con un sabor creativo, delicioso y apetecible hecho con ingredientes de supermercado.',
   },
   {
-    value: 'ice-cream',
-    label: 'Ice Cream',
-    programHint: 'Usa el programa Ice Cream.',
-    promptHint: 'Un helado cremoso estilo heladería clásica con sabor irresistible y textura súper suave.',
-    programs: ['Ice Cream'],
+    value: 'tropical',
+    label: 'Tropical / Frutal',
+    programHint: 'Si no se especificó modo, elige Sorbet, Lite Ice Cream, Frozen Yogurt o Ice Cream.',
+    promptHint: 'Perfil de sabor tropical o frutal (ej. mango, piña, maracuyá, coco, durazno, guayaba, banano o mezclas frutales frescas).',
+  },
+  {
+    value: 'berries',
+    label: 'Frutos Rojos',
+    programHint: 'Si no se especificó modo, elige Sorbet, Frozen Yogurt, Lite Ice Cream o Ice Cream.',
+    promptHint: 'Perfil de sabor de frutos rojos (fresa, frambuesa, arándanos, mora o cereza, solos o con crema/yogurt/chocolate blanco).',
+  },
+  {
+    value: 'citrus',
+    label: 'Cítrico / Refrescante',
+    programHint: 'Si no se especificó modo, elige Sorbet, Italian Ice, Slushi o Lite Ice Cream.',
+    promptHint: 'Perfil de sabor cítrico o ultra refrescante (limón, lima, naranja, mandarina, sandía, menta o maracuyá).',
+  },
+  {
+    value: 'chocolate',
+    label: 'Chocolate',
+    programHint: 'Si no se especificó modo, elige Ice Cream, Lite Ice Cream o Gelato.',
+    promptHint: 'Perfil de sabor protagonista de chocolate (cacao intenso, chocolate con leche, chocolate blanco, brownie, fudge o choco-avellana).',
+  },
+  {
+    value: 'cookies',
+    label: 'Galletas & Dulces',
+    programHint: 'Si no se especificó modo, elige Ice Cream, Lite Ice Cream o Milkshake.',
+    promptHint: 'Perfil de sabor inspirado en galletas o dulces populares (Oreo, Chips Ahoy, Lotus/Biscoff, galleta María, churros o barritas de chocolate).',
+  },
+  {
+    value: 'nutty',
+    label: 'Caramelo & Frutos Secos',
+    programHint: 'Si no se especificó modo, elige Gelato, Ice Cream o Lite Ice Cream.',
+    promptHint: 'Perfil de sabor de caramelo, dulce de leche o frutos secos (pistacho, mantequilla de maní, avellana, almendra, nuez o caramelo salado).',
+  },
+  {
+    value: 'coffee',
+    label: 'Café & Matcha',
+    programHint: 'Si no se especificó modo, elige Creamiccino, Gelato, Lite Ice Cream o Ice Cream.',
+    promptHint: 'Perfil de sabor de cafetería (espresso, café con leche, mocha, caramel macchiato, chai o matcha).',
+  },
+  {
+    value: 'dessert',
+    label: 'Postres Clásicos',
+    programHint: 'Si no se especificó modo, elige Ice Cream, Gelato o Lite Ice Cream.',
+    promptHint: 'Perfil de sabor inspirado en un postre clásico (cheesecake, tiramisú, pie de limón, tres leches, red velvet, canela/cinnamon roll o flan).',
+  },
+  {
+    value: 'vanilla',
+    label: 'Vainilla & Crema',
+    programHint: 'Si no se especificó modo, elige Ice Cream, Gelato o Lite Ice Cream.',
+    promptHint: 'Perfil de sabor suave de vainilla, nata, crema inglesa, leche condensada o arroz con leche con un toque especial.',
   },
   {
     value: 'healthy',
     label: 'Saludable / Proteico',
-    programHint: 'Usa Lite Ice Cream o Frozen Yogurt.',
-    promptHint: 'Un helado saludable alto en proteína (30g+), bajo en calorías y sin azúcar añadida, pero ultra cremoso.',
-    programs: ['Lite Ice Cream', 'Frozen Yogurt'],
-  },
-  {
-    value: 'sorbet',
-    label: 'Sorbete',
-    programHint: 'Usa el programa Sorbet.',
-    promptHint: 'Un sorbete 100% frutal, vibrante y refrescante (sin lácteos) con fruta natural.',
-    programs: ['Sorbet'],
-  },
-  {
-    value: 'fruity',
-    label: 'Frutal',
-    programHint: 'Usa Sorbet, Lite Ice Cream, Frozen Yogurt o Ice Cream según convenga.',
-    promptHint: 'Una receta protagonista de fruta fresca o tropical (combinación de frutas o fruta con crema/yogurt).',
-    programs: ['Sorbet', 'Lite Ice Cream', 'Frozen Yogurt', 'Ice Cream'],
-  },
-  {
-    value: 'gelato',
-    label: 'Gelato',
-    programHint: 'Usa el programa Gelato.',
-    promptHint: 'Un gelato italiano denso, sedoso y lleno de sabor auténtico.',
-    programs: ['Gelato'],
-  },
-  {
-    value: 'chocolate',
-    label: 'Chocolate / Dulce',
-    programHint: 'Usa Ice Cream, Lite Ice Cream o Gelato.',
-    promptHint: 'Un helado indulgente con chocolate, galletas, caramelo, mantequilla de maní o brownie.',
-    programs: ['Ice Cream', 'Lite Ice Cream', 'Gelato'],
-  },
-  {
-    value: 'coffee',
-    label: 'Café / Matcha',
-    programHint: 'Usa Creamiccino, Gelato o Ice Cream.',
-    promptHint: 'Una receta inspirada en cafetería (espresso, latte, mocha, chai, matcha o tiramisú).',
-    programs: ['Creamiccino', 'Gelato', 'Ice Cream'],
-  },
-  {
-    value: 'frozen-yogurt',
-    label: 'Frozen Yogurt',
-    programHint: 'Usa el programa Frozen Yogurt.',
-    promptHint: 'Un yogurt helado cremoso y ligero con toque ácido equilibrado y toppings deliciosos.',
-    programs: ['Frozen Yogurt'],
-  },
-  {
-    value: 'slushi',
-    label: 'Slushi / Bebible',
-    programHint: 'Usa Slushi, Frozen Drink o Italian Ice.',
-    promptHint: 'Una bebida helada refrescante tipo Slushi, frappé o raspado italiano para el vaso Deluxe.',
-    programs: ['Slushi', 'Frozen Drink', 'Italian Ice'],
+    programHint: 'Si no se especificó modo, elige Lite Ice Cream o Frozen Yogurt.',
+    promptHint: 'Un sabor delicioso en versión saludable: alto en proteína (30g+), bajo en calorías y sin azúcar añadida, súper cremoso.',
   },
 ];
 
@@ -578,7 +573,7 @@ export async function generateRandomDeluxeRecipe(
   ).slice(0, 30);
 
   const programRule = explicitProgram
-    ? `REGLA INQUEBRANTABLE — PROGRAMA DE LA MÁQUINA: El usuario eligió específicamente el modo "${explicitProgram}". El campo "program" del JSON DEBE ser exactamente "${explicitProgram}" y la receta DEBE estar formulada para ese programa de la Ninja Creami Deluxe.`
+    ? `REGLA INQUEBRANTABLE — MODO Y TEXTURA DE LA MÁQUINA: El usuario eligió específicamente el programa "${explicitProgram}". El campo "program" del JSON DEBE ser exactamente "${explicitProgram}", y la base, proporción de líquidos/grasas/lácteos y textura de la receta DEBEN corresponder fielmente a ese modo de la Ninja Creami Deluxe (adaptando el sabor elegido a esa textura).`
     : '';
 
   const system = [
@@ -597,10 +592,10 @@ REGLAS CRÍTICAS:
     .join('\n');
 
   const userPrompt = [
-    `Estilo elegido: ${styleInfo.label}`,
-    `Objetivo: ${styleInfo.promptHint}`,
+    `Sabor / perfil elegido: ${styleInfo.label}`,
+    `Dirección de sabor: ${styleInfo.promptHint}`,
     explicitProgram
-      ? `PROGRAMA OBLIGATORIO DE LA MÁQUINA: ${explicitProgram} (usa exactamente "${explicitProgram}" en el campo "program").`
+      ? `MODO Y TEXTURA OBLIGATORIOS DE LA MÁQUINA: ${explicitProgram} (usa exactamente "${explicitProgram}" en el campo "program" y formula la base para lograr la textura auténtica de ${explicitProgram} con el sabor elegido).`
       : styleInfo.programHint,
     effectiveGoals.length > 0 ? `Preferencias obligatorias: ${effectiveGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',

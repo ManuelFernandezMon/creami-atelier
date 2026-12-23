@@ -91,6 +91,19 @@ export const DELUXE_PROGRAMS: DeluxeProgram[] = [
   'Milkshake',
 ];
 
+export const DELUXE_PROGRAM_DESCRIPTIONS: Record<DeluxeProgram, string> = {
+  'Lite Ice Cream': 'Cremoso y ligero · bajo en grasa, sin azúcar o proteico',
+  'Ice Cream': 'Helado clásico de heladería · rico y muy cremoso',
+  Gelato: 'Denso, sedoso e intenso · estilo italiano',
+  Sorbet: '100% frutal o ligero · refrescante y sin lácteos',
+  'Frozen Yogurt': 'Yogurt helado suave con toque ácido equilibrado',
+  Creamiccino: 'Bebible cremoso tipo frappé de cafetería',
+  Slushi: 'Granizado helado bebible y súper refrescante',
+  'Italian Ice': 'Raspado fino, suave y ligero sin lácteos',
+  'Frozen Drink': 'Bebida frozen helada y espumosa',
+  Milkshake: 'Batido espeso y cremoso listo para tomar',
+};
+
 export const DIETARY_TAGS = [
   'Alto en Proteína',
   'Sin Azúcar',
