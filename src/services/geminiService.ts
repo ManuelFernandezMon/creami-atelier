@@ -315,25 +315,57 @@ function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): stri
 }
 
 /**
- * The "simple" level allows 5 ingredients. If the AI returns more, ask once again.
- * Ingredients are never deleted afterwards, because the steps and macros depend on them.
+ * Asks the AI once more when the reply breaks a rule: more than 5 ingredients on the
+ * "simple" level, or a different program than the one the user chose. A recipe written
+ * for another program is rejected, never just relabelled, so steps and label agree.
+ * Ingredients are never deleted, because the steps and macros depend on them.
  */
 async function requestRecipe(
   complexity: RecipeComplexity,
-  request: (correction: string) => Promise<Record<string, unknown>>
+  request: (correction: string) => Promise<Record<string, unknown>>,
+  program?: DeluxeProgram
 ): Promise<Recipe> {
-  const first = await normalizeGeneratedRecipe(await request(''));
-  if (complexity !== 'simple' || first.ingredients.length <= 5) return first;
-  try {
-    const second = await normalizeGeneratedRecipe(
-      await request(
-        `\nCORRECCIÓN: tu respuesta anterior tenía ${first.ingredients.length} ingredientes. Devuelve como máximo 5, con los pasos y macros coherentes.`
-      )
+  const attempt = async (correction: string) => {
+    const raw = await request(correction);
+    const rightProgram =
+      !program || String(raw.program).trim().toLowerCase() === program.toLowerCase();
+    const recipe = await normalizeGeneratedRecipe(raw);
+    return {
+      recipe: program && rightProgram ? { ...recipe, program } : recipe,
+      rightProgram,
+      tooLong: complexity === 'simple' && recipe.ingredients.length > 5,
+    };
+  };
+
+  const first = await attempt('');
+  if (first.rightProgram && !first.tooLong) return first.recipe;
+
+  const corrections: string[] = [];
+  if (first.tooLong) {
+    corrections.push(
+      `tu respuesta anterior tenía ${first.recipe.ingredients.length} ingredientes. Devuelve como máximo 5, con los pasos y macros coherentes.`
     );
-    return second.ingredients.length < first.ingredients.length ? second : first;
-  } catch {
-    return first;
   }
+  if (!first.rightProgram) {
+    corrections.push(
+      `el programa debe ser exactamente "${program}". Reformula la receta completa (ingredientes y pasos) para ese programa.`
+    );
+  }
+
+  let second: typeof first | null = null;
+  try {
+    second = await attempt(`\nCORRECCIÓN: ${corrections.join(' Además, ')}`);
+  } catch (err) {
+    if (!first.rightProgram) throw err;
+  }
+
+  const usable = [second, first].filter((r): r is typeof first => Boolean(r?.rightProgram));
+  if (usable.length === 0) {
+    throw new Error(`La IA no logró crear la receta para el programa ${program}. Intenta de nuevo.`);
+  }
+  return usable.reduce((best, r) =>
+    r.recipe.ingredients.length < best.recipe.ingredients.length ? r : best
+  ).recipe;
 }
 
 function getDietaryConstraintRules(dietaryGoals: string[] = []): string {
@@ -415,66 +447,78 @@ export const RANDOM_RECIPE_STYLES: Array<{
   label: string;
   programHint: string;
   promptHint: string;
+  /** Deluxe programs that make sense for this style. */
+  programs: DeluxeProgram[];
 }> = [
   {
     value: 'any',
     label: 'Cualquiera',
     programHint: 'Elige libremente el mejor programa Deluxe.',
     promptHint: 'Sorpréndeme con un sabor creativo, delicioso y original para Ninja Creami Deluxe.',
+    programs: DELUXE_PROGRAMS,
   },
   {
     value: 'ice-cream',
     label: 'Ice Cream',
     programHint: 'Usa el programa Ice Cream.',
     promptHint: 'Un helado cremoso estilo heladería clásica con sabor irresistible y textura súper suave.',
+    programs: ['Ice Cream'],
   },
   {
     value: 'healthy',
     label: 'Saludable / Proteico',
     programHint: 'Usa Lite Ice Cream o Frozen Yogurt.',
     promptHint: 'Un helado saludable alto en proteína (30g+), bajo en calorías y sin azúcar añadida, pero ultra cremoso.',
+    programs: ['Lite Ice Cream', 'Frozen Yogurt'],
   },
   {
     value: 'sorbet',
     label: 'Sorbete',
     programHint: 'Usa el programa Sorbet.',
     promptHint: 'Un sorbete 100% frutal, vibrante y refrescante (sin lácteos) con fruta natural.',
+    programs: ['Sorbet'],
   },
   {
     value: 'fruity',
     label: 'Frutal',
     programHint: 'Usa Sorbet, Lite Ice Cream, Frozen Yogurt o Ice Cream según convenga.',
     promptHint: 'Una receta protagonista de fruta fresca o tropical (combinación de frutas o fruta con crema/yogurt).',
+    programs: ['Sorbet', 'Lite Ice Cream', 'Frozen Yogurt', 'Ice Cream'],
   },
   {
     value: 'gelato',
     label: 'Gelato',
     programHint: 'Usa el programa Gelato.',
     promptHint: 'Un gelato italiano denso, sedoso y lleno de sabor auténtico.',
+    programs: ['Gelato'],
   },
   {
     value: 'chocolate',
     label: 'Chocolate / Dulce',
     programHint: 'Usa Ice Cream, Lite Ice Cream o Gelato.',
     promptHint: 'Un helado indulgente con chocolate, galletas, caramelo, mantequilla de maní o brownie.',
+    programs: ['Ice Cream', 'Lite Ice Cream', 'Gelato'],
   },
   {
     value: 'coffee',
     label: 'Café / Matcha',
     programHint: 'Usa Creamiccino, Gelato o Ice Cream.',
     promptHint: 'Una receta inspirada en cafetería (espresso, latte, mocha, chai, matcha o tiramisú).',
+    programs: ['Creamiccino', 'Gelato', 'Ice Cream'],
   },
   {
     value: 'frozen-yogurt',
     label: 'Frozen Yogurt',
     programHint: 'Usa el programa Frozen Yogurt.',
     promptHint: 'Un yogurt helado cremoso y ligero con toque ácido equilibrado y toppings deliciosos.',
+    programs: ['Frozen Yogurt'],
   },
   {
     value: 'slushi',
     label: 'Slushi / Bebible',
     programHint: 'Usa Slushi, Frozen Drink o Italian Ice.',
     promptHint: 'Una bebida helada refrescante tipo Slushi, frappé o raspado italiano para el vaso Deluxe.',
+    programs: ['Slushi', 'Frozen Drink', 'Italian Ice'],
   },
 ];
 
@@ -503,6 +547,7 @@ function saveRecentRandomTitle(title: string): void {
 
 export interface RandomRecipeOptions {
   style: RandomRecipeStyle;
+  program?: DeluxeProgram | 'Auto';
   complexity?: RecipeComplexity;
   dietaryGoals?: string[];
   maxCalories?: string;
@@ -517,6 +562,8 @@ export async function generateRandomDeluxeRecipe(
 ): Promise<Recipe> {
   const styleInfo =
     RANDOM_RECIPE_STYLES.find((s) => s.value === options.style) || RANDOM_RECIPE_STYLES[0];
+  const explicitProgram =
+    options.program && options.program !== 'Auto' ? options.program : undefined;
   const complexityRule = getComplexityInstruction(options.complexity || 'simple');
   const effectiveGoals = Array.from(
     new Set([
@@ -530,6 +577,10 @@ export async function generateRandomDeluxeRecipe(
     new Set([...persistedRecent, ...(options.excludeTitles || [])])
   ).slice(0, 30);
 
+  const programRule = explicitProgram
+    ? `REGLA INQUEBRANTABLE — PROGRAMA DE LA MÁQUINA: El usuario eligió específicamente el modo "${explicitProgram}". El campo "program" del JSON DEBE ser exactamente "${explicitProgram}" y la receta DEBE estar formulada para ese programa de la Ninja Creami Deluxe.`
+    : '';
+
   const system = [
     `Eres un maestro heladero creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
 Tu misión es INVENTAR LIBREMENTE una receta nueva, rica y original — con un toque creativo y apetecible, pero realista y práctica para hacer en casa.
@@ -537,6 +588,7 @@ REGLAS CRÍTICAS:
 - USA SIEMPRE INGREDIENTES NORMALES DE SUPERMERCADO (frutas frescas o congeladas comunes, leches, crema, yogurt griego, queso crema, cacao, chocolates o galletas comerciales, dulce de leche, mantequilla de maní, coco, café, vainilla, canela, limón, etc.).
 - PROHIBIDO usar ingredientes raros, pretenciosos o difíciles de hallar en un supermercado normal (NADA de sal rosa del Himalaya, agua de rosas, lavanda, cardamomo, azafrán, yuzu, sésamo negro, tahini, trufa, flores comestibles, pimienta rosa ni especias exóticas raras). Si necesitas una pizca de sal, usa simplemente "sal" común (o no la pongas).
 - PROHIBIDO repetir cualquiera de las recetas ya generadas o sus ingredientes protagonistas principales.`,
+    programRule,
     dietaryRules,
     complexityRule,
     RECIPE_JSON_SCHEMA_NOTE,
@@ -547,7 +599,9 @@ REGLAS CRÍTICAS:
   const userPrompt = [
     `Estilo elegido: ${styleInfo.label}`,
     `Objetivo: ${styleInfo.promptHint}`,
-    styleInfo.programHint,
+    explicitProgram
+      ? `PROGRAMA OBLIGATORIO DE LA MÁQUINA: ${explicitProgram} (usa exactamente "${explicitProgram}" en el campo "program").`
+      : styleInfo.programHint,
     effectiveGoals.length > 0 ? `Preferencias obligatorias: ${effectiveGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
     options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
@@ -560,8 +614,11 @@ REGLAS CRÍTICAS:
     .filter(Boolean)
     .join('\n');
 
-  const recipe = await requestRecipe(options.complexity || 'simple', (correction) =>
-    callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction, 0.85)
+  const recipe = await requestRecipe(
+    options.complexity || 'simple',
+    (correction) =>
+      callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction, 0.85),
+    explicitProgram
   );
   saveRecentRandomTitle(recipe.title);
   return recipe;

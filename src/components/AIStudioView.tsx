@@ -83,6 +83,7 @@ export function AIStudioView({
   const [preferredProgram, setPreferredProgram] = useState<DeluxeProgram | 'Auto'>('Auto');
   const [complexity, setComplexity] = useState<RecipeComplexity>('simple');
   const [randomStyle, setRandomStyle] = useState<RandomRecipeStyle>('any');
+  const [randomProgram, setRandomProgram] = useState<DeluxeProgram | 'Auto'>('Auto');
   const [recentRandomTitles, setRecentRandomTitles] = useState<string[]>([]);
   const [dietGoals, setDietGoals] = useState<string[]>([]);
   const [maxCalories, setMaxCalories] = useState('');
@@ -122,6 +123,15 @@ export function AIStudioView({
       onClearInitialPrompt?.();
     }
   }, [initialPrompt, onClearInitialPrompt]);
+
+  const randomPrograms =
+    RANDOM_RECIPE_STYLES.find((o) => o.value === randomStyle)?.programs ?? DELUXE_PROGRAMS;
+
+  const chooseRandomStyle = (style: RandomRecipeStyle) => {
+    setRandomStyle(style);
+    const allowed = RANDOM_RECIPE_STYLES.find((o) => o.value === style)?.programs;
+    if (randomProgram !== 'Auto' && !allowed?.includes(randomProgram)) setRandomProgram('Auto');
+  };
 
   const toggleGoal = (goal: string) => {
     setDietGoals((prev) => (prev.includes(goal) ? prev.filter((g) => g !== goal) : [...prev, goal]));
@@ -165,6 +175,7 @@ export function AIStudioView({
       const excludeTitles = Array.from(new Set([...recentRandomTitles, ...existingRecipeTitles]));
       const result = await generateRandomDeluxeRecipe(settings.geminiApiKey, settings.geminiModel, {
         style: randomStyle,
+        program: randomProgram,
         complexity,
         dietaryGoals: dietGoals,
         maxCalories,
@@ -412,11 +423,30 @@ export function AIStudioView({
                   key={styleOpt.value}
                   type="button"
                   className={`chip ${randomStyle === styleOpt.value ? 'active' : ''}`}
-                  onClick={() => setRandomStyle(styleOpt.value)}
+                  onClick={() => chooseRandomStyle(styleOpt.value)}
                 >
                   {styleOpt.label}
                 </button>
               ))}
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="random-prog">
+                Programa para Random
+              </label>
+              <select
+                id="random-prog"
+                className="select"
+                value={randomProgram}
+                onChange={(e) => setRandomProgram(e.target.value as DeluxeProgram | 'Auto')}
+              >
+                <option value="Auto">Automático (según el estilo)</option>
+                {randomPrograms.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
