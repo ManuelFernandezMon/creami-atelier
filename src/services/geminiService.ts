@@ -203,15 +203,15 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown extra) con exactam
     { "amount": "450", "unit": "ml", "item": "Ingrediente", "group": "base | mix-in | respin" }
   ],
   "steps": ["Paso 1...", "Paso 2..."],
-  "macros": { "calories": 380, "protein": 35, "carbs": 30, "fat": 9, "sugar": 12 },
-  "tags": ["Alto en Proteína", "Sin Azúcar"],
+  "macros": { "calories": 420, "protein": 8, "carbs": 52, "fat": 18, "sugar": 32 },
+  "tags": ["Clásico", "Cremoso"],
   "notes": "Consejo de experto específico para Ninja Creami Deluxe 24 oz",
   "imageQuery": "2-3 word English search query for this exact ice cream flavor (e.g. pistachio gelato, mango sorbet, chocolate fudge)"
 }
 Reglas críticas de Ninja Creami Deluxe (NC501):
 - El vaso Deluxe tiene capacidad de 24 oz (710 ml) hasta MAX FILL. Escala todos los ingredientes para ~600-680 ml de mezcla líquida total.
 - Para programas bebibles (Creamiccino, Slushi, Frozen Drink), indica llenar solo hasta DRINKABLE FREEZE FILL antes de congelar y añadir líquido extra hasta DRINKABLE POUR-IN antes de procesar.
-- Puedes incluir goma xantana (1/4 cdta) para dar mayor cremosidad y cuerpo (especialmente en recetas bajas en grasa, sin azúcar o con proteína) y evitar cristales de hielo.
+- Puedes incluir goma xantana (1/4 cdta) para dar mayor cremosidad y cuerpo (especialmente en recetas bajas en grasa o sin azúcar) y evitar cristales de hielo.
 - Los macros deben ser el TOTAL aproximado del vaso completo de 24 oz.
 `;
 
@@ -314,31 +314,46 @@ function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): stri
   ].join('\n');
 }
 
+const PROTEIN_POWDER_REGEX =
+  /\b(prote[ií]na|protein|whey|case[ií]na|fairlife\s+core|core\s+power|premier\s+protein|batido\s+proteico)\b/i;
+
+function hasUnwantedProteinPowder(recipe: Recipe): boolean {
+  return recipe.ingredients.some((ing) => PROTEIN_POWDER_REGEX.test(ing.item));
+}
+
 /**
  * Asks the AI once more when the reply breaks a rule: more than 5 ingredients on the
- * "simple" level, or a different program than the one the user chose. A recipe written
- * for another program is rejected, never just relabelled, so steps and label agree.
- * Ingredients are never deleted, because the steps and macros depend on them.
+ * "simple" level, a different program than the one the user chose, or protein powder
+ * when the user did not ask for a high-protein recipe.
  */
 async function requestRecipe(
   complexity: RecipeComplexity,
   request: (correction: string) => Promise<Record<string, unknown>>,
-  program?: DeluxeProgram
+  guards: { program?: DeluxeProgram; forbidProteinPowder?: boolean } = {}
 ): Promise<Recipe> {
+  const { program, forbidProteinPowder } = guards;
   const attempt = async (correction: string) => {
     const raw = await request(correction);
     const rightProgram =
       !program || String(raw.program).trim().toLowerCase() === program.toLowerCase();
-    const recipe = await normalizeGeneratedRecipe(raw);
+    let recipe = await normalizeGeneratedRecipe(raw);
+    if (forbidProteinPowder) {
+      recipe = {
+        ...recipe,
+        tags: recipe.tags.filter((t) => t.toLowerCase() !== 'alto en proteína'),
+      };
+    }
+    const unwantedProtein = Boolean(forbidProteinPowder && hasUnwantedProteinPowder(recipe));
     return {
       recipe: program && rightProgram ? { ...recipe, program } : recipe,
       rightProgram,
       tooLong: complexity === 'simple' && recipe.ingredients.length > 5,
+      unwantedProtein,
     };
   };
 
   const first = await attempt('');
-  if (first.rightProgram && !first.tooLong) return first.recipe;
+  if (first.rightProgram && !first.tooLong && !first.unwantedProtein) return first.recipe;
 
   const corrections: string[] = [];
   if (first.tooLong) {
@@ -349,6 +364,11 @@ async function requestRecipe(
   if (!first.rightProgram) {
     corrections.push(
       `el programa debe ser exactamente "${program}". Reformula la receta completa (ingredientes y pasos) para ese programa.`
+    );
+  }
+  if (first.unwantedProtein) {
+    corrections.push(
+      'tu respuesta anterior incluía proteína en polvo o un batido proteico, pero el usuario NO pidió una receta alta en proteína. Reformula la receta desde cero SIN proteína en polvo, SIN whey y SIN batidos proteicos, usando ingredientes normales de heladería/supermercado.'
     );
   }
 
@@ -363,12 +383,17 @@ async function requestRecipe(
   if (usable.length === 0) {
     throw new Error(`La IA no logró crear la receta para el programa ${program}. Intenta de nuevo.`);
   }
-  return usable.reduce((best, r) =>
+  const cleanProtein = usable.filter((r) => !r.unwantedProtein);
+  const pool = cleanProtein.length > 0 ? cleanProtein : usable;
+  return pool.reduce((best, r) =>
     r.recipe.ingredients.length < best.recipe.ingredients.length ? r : best
   ).recipe;
 }
 
-function getDietaryConstraintRules(dietaryGoals: string[] = []): string {
+function getDietaryConstraintRules(
+  dietaryGoals: string[] = [],
+  allowHighProtein = false
+): string {
   const rules: string[] = [];
   if (dietaryGoals.includes('Sin Azúcar')) {
     rules.push(
@@ -380,9 +405,13 @@ function getDietaryConstraintRules(dietaryGoals: string[] = []): string {
       'REGLA INQUEBRANTABLE — BAJO EN CALORÍAS: El vaso completo de 24 oz debe quedar entre 220 y 380 kcal máximo. Usa leche descremada o leche de almendra sin azúcar y yogurt griego descremado; evita crema espesa, nata pesada y grandes cantidades de mantequilla de maní o aceites.'
     );
   }
-  if (dietaryGoals.includes('Alto en Proteína')) {
+  if (allowHighProtein || dietaryGoals.includes('Alto en Proteína')) {
     rules.push(
       'REGLA — ALTO EN PROTEÍNA: Incluye proteína en polvo (whey/aislada) o yogurt griego alto en proteína para lograr al menos 30 g de proteína en el vaso completo.'
+    );
+  } else {
+    rules.push(
+      'REGLA INQUEBRANTABLE — NO ES UNA RECETA PROTEICA: El usuario NO seleccionó "Alto en Proteína". PROHIBIDO usar proteína en polvo (whey, aislada, caseína, vegana), batidos proteicos ni leches proteicas (como Fairlife Core Power o Premier Protein). Prepara un helado normal/tradicional con ingredientes comunes de supermercado (leche, crema, fruta, yogurt normal, cacao, etc.) y NO lo etiquetes como "Alto en Proteína".'
     );
   }
   if (dietaryGoals.includes('Sin Lactosa')) {
@@ -405,7 +434,13 @@ export async function generateDeluxeRecipe(
 ): Promise<Recipe> {
   const level = options.complexity || 'simple';
   const complexityRule = getComplexityInstruction(level);
-  const dietaryRules = getDietaryConstraintRules(options.dietaryGoals);
+  const wantsHighProtein =
+    options.dietaryGoals.includes('Alto en Proteína') ||
+    Boolean(options.minProtein?.trim()) ||
+    PROTEIN_POWDER_REGEX.test(options.prompt);
+  const dietaryRules = getDietaryConstraintRules(options.dietaryGoals, wantsHighProtein);
+  const explicitProgram =
+    options.program && options.program !== 'Auto' ? options.program : undefined;
   const system = [
     'Eres un maestro heladero especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso. Respeta estrictamente TODAS las reglas dietéticas y el nivel de complejidad solicitado.',
     dietaryRules,
@@ -416,7 +451,7 @@ export async function generateDeluxeRecipe(
     .join('\n');
   const userPrompt = [
     `Solicitud del usuario: ${options.prompt}`,
-    options.program && options.program !== 'Auto' ? `Programa preferido: ${options.program}` : 'Elige el mejor programa Deluxe.',
+    explicitProgram ? `Programa preferido: ${explicitProgram}` : 'Elige el mejor programa Deluxe.',
     options.dietaryGoals.length > 0 ? `Preferencias obligatorias: ${options.dietaryGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
     options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
@@ -425,8 +460,11 @@ export async function generateDeluxeRecipe(
     .filter(Boolean)
     .join('\n');
 
-  return requestRecipe(level, (correction) =>
-    callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction)
+  return requestRecipe(
+    level,
+    (correction) =>
+      callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction),
+    { program: explicitProgram, forbidProteinPowder: !wantsHighProtein }
   );
 }
 
@@ -566,7 +604,9 @@ export async function generateRandomDeluxeRecipe(
       ...(options.style === 'healthy' ? ['Sin Azúcar', 'Bajo en Calorías', 'Alto en Proteína'] : []),
     ])
   );
-  const dietaryRules = getDietaryConstraintRules(effectiveGoals);
+  const wantsHighProtein =
+    effectiveGoals.includes('Alto en Proteína') || Boolean(options.minProtein?.trim());
+  const dietaryRules = getDietaryConstraintRules(effectiveGoals, wantsHighProtein);
   const persistedRecent = loadRecentRandomHistory();
   const avoidList = Array.from(
     new Set([...persistedRecent, ...(options.excludeTitles || [])])
@@ -613,7 +653,7 @@ REGLAS CRÍTICAS:
     options.complexity || 'simple',
     (correction) =>
       callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction, 0.85),
-    explicitProgram
+    { program: explicitProgram, forbidProteinPowder: !wantsHighProtein }
   );
   saveRecentRandomTitle(recipe.title);
   return recipe;
