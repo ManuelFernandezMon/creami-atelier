@@ -503,6 +503,7 @@ function saveRecentRandomTitle(title: string): void {
 
 export interface RandomRecipeOptions {
   style: RandomRecipeStyle;
+  program?: DeluxeProgram | 'Auto';
   complexity?: RecipeComplexity;
   dietaryGoals?: string[];
   maxCalories?: string;
@@ -517,6 +518,8 @@ export async function generateRandomDeluxeRecipe(
 ): Promise<Recipe> {
   const styleInfo =
     RANDOM_RECIPE_STYLES.find((s) => s.value === options.style) || RANDOM_RECIPE_STYLES[0];
+  const explicitProgram =
+    options.program && options.program !== 'Auto' ? options.program : undefined;
   const complexityRule = getComplexityInstruction(options.complexity || 'simple');
   const effectiveGoals = Array.from(
     new Set([
@@ -530,6 +533,10 @@ export async function generateRandomDeluxeRecipe(
     new Set([...persistedRecent, ...(options.excludeTitles || [])])
   ).slice(0, 30);
 
+  const programRule = explicitProgram
+    ? `REGLA INQUEBRANTABLE — PROGRAMA DE LA MÁQUINA: El usuario eligió específicamente el modo "${explicitProgram}". El campo "program" del JSON DEBE ser exactamente "${explicitProgram}" y la receta DEBE estar formulada para ese programa de la Ninja Creami Deluxe.`
+    : '';
+
   const system = [
     `Eres un maestro heladero creativo especializado en la Ninja Creami Deluxe (24 oz / 710 ml). Hablas español natural y preciso.
 Tu misión es INVENTAR LIBREMENTE una receta nueva, rica y original — con un toque creativo y apetecible, pero realista y práctica para hacer en casa.
@@ -537,6 +544,7 @@ REGLAS CRÍTICAS:
 - USA SIEMPRE INGREDIENTES NORMALES DE SUPERMERCADO (frutas frescas o congeladas comunes, leches, crema, yogurt griego, queso crema, cacao, chocolates o galletas comerciales, dulce de leche, mantequilla de maní, coco, café, vainilla, canela, limón, etc.).
 - PROHIBIDO usar ingredientes raros, pretenciosos o difíciles de hallar en un supermercado normal (NADA de sal rosa del Himalaya, agua de rosas, lavanda, cardamomo, azafrán, yuzu, sésamo negro, tahini, trufa, flores comestibles, pimienta rosa ni especias exóticas raras). Si necesitas una pizca de sal, usa simplemente "sal" común (o no la pongas).
 - PROHIBIDO repetir cualquiera de las recetas ya generadas o sus ingredientes protagonistas principales.`,
+    programRule,
     dietaryRules,
     complexityRule,
     RECIPE_JSON_SCHEMA_NOTE,
@@ -547,7 +555,9 @@ REGLAS CRÍTICAS:
   const userPrompt = [
     `Estilo elegido: ${styleInfo.label}`,
     `Objetivo: ${styleInfo.promptHint}`,
-    styleInfo.programHint,
+    explicitProgram
+      ? `PROGRAMA OBLIGATORIO DE LA MÁQUINA: ${explicitProgram} (usa exactamente "${explicitProgram}" en el campo "program").`
+      : styleInfo.programHint,
     effectiveGoals.length > 0 ? `Preferencias obligatorias: ${effectiveGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',
     options.minProtein ? `Proteína mínima objetivo (todo el vaso): ${options.minProtein} g` : '',
@@ -560,9 +570,10 @@ REGLAS CRÍTICAS:
     .filter(Boolean)
     .join('\n');
 
-  const recipe = await requestRecipe(options.complexity || 'simple', (correction) =>
+  const rawRecipe = await requestRecipe(options.complexity || 'simple', (correction) =>
     callGeminiJSON<Record<string, unknown>>(apiKey, model, system, userPrompt + correction, 0.85)
   );
+  const recipe: Recipe = explicitProgram ? { ...rawRecipe, program: explicitProgram } : rawRecipe;
   saveRecentRandomTitle(recipe.title);
   return recipe;
 }

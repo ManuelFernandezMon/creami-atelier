@@ -165,6 +165,7 @@ export function AIStudioView({
       const excludeTitles = Array.from(new Set([...recentRandomTitles, ...existingRecipeTitles]));
       const result = await generateRandomDeluxeRecipe(settings.geminiApiKey, settings.geminiModel, {
         style: randomStyle,
+        program: preferredProgram,
         complexity,
         dietaryGoals: dietGoals,
         maxCalories,
