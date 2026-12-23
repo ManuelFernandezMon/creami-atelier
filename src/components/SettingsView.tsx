@@ -21,6 +21,7 @@ import {
   type CloudUser,
 } from '../services/storageService';
 import { APP_VERSION } from '../version';
+import { CustomSelect } from './CustomSelect';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -73,6 +74,7 @@ export function SettingsView({
   const [password, setPassword] = useState('');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
 
   const handleCheckUpdates = async () => {
     setCheckingUpdate(true);
@@ -160,6 +162,7 @@ export function SettingsView({
   const handleImportFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportError(null);
     const reader = new FileReader();
     reader.onload = () => {
       try {
@@ -167,10 +170,10 @@ export function SettingsView({
         if (Array.isArray(parsed)) {
           onImportRecipes(parsed);
         } else {
-          alert('El archivo debe contener una lista de recetas.');
+          setImportError('El archivo debe contener una lista de recetas.');
         }
       } catch {
-        alert('El archivo JSON no es válido.');
+        setImportError('El archivo JSON no es válido.');
       }
     };
     reader.readAsText(file);
@@ -467,23 +470,48 @@ export function SettingsView({
             <label className="field-label" htmlFor="set-gemini-model">
               Motor / Modelo de IA
             </label>
-            <select
+            <CustomSelect
               id="set-gemini-model"
-              className="select"
+              title="Motor / Modelo de IA"
               value={draft.geminiModel}
-              onChange={(e) => {
-                const next = { ...draft, geminiModel: e.target.value };
+              onChange={(val) => {
+                const next = { ...draft, geminiModel: val };
                 setDraft(next);
                 onSaveSettings(next);
               }}
-            >
-              <option value="auto-race">Automático — Carrera rápida (Gemini + OpenRouter · Recomendado)</option>
-              <option value="gemini-3.5-flash-lite">Google Gemini 3.5 Flash-Lite (Directo · Ultra rápido)</option>
-              <option value="gemini-4-hydrogen">Google Gemini 4 Hydrogen (Directo · Avanzado)</option>
-              <option value="google/gemma-4-26b-a4b-it:free">OpenRouter — Gemma 4 26B (Gratis · Rápido)</option>
-              <option value="google/gemma-4-31b-it:free">OpenRouter — Gemma 4 31B (Gratis · Detallado)</option>
-              <option value="openrouter/free">OpenRouter — Auto Gratis (openrouter/free)</option>
-            </select>
+              options={[
+                {
+                  value: 'auto-race',
+                  label: 'Automático (Recomendado)',
+                  description: 'Groq + Gemini + OpenRouter · El más rápido disponible',
+                },
+                {
+                  value: 'gemini-3.5-flash-lite',
+                  label: 'Google Gemini 3.5 Flash-Lite',
+                  description: 'Directo · Ultra rápido',
+                },
+                {
+                  value: 'gemini-4-hydrogen',
+                  label: 'Google Gemini 4 Hydrogen',
+                  description: 'Directo · Avanzado',
+                },
+                {
+                  value: 'google/gemma-4-26b-a4b-it:free',
+                  label: 'OpenRouter — Gemma 4 26B',
+                  description: 'Gratis · Rápido',
+                },
+                {
+                  value: 'google/gemma-4-31b-it:free',
+                  label: 'OpenRouter — Gemma 4 31B',
+                  description: 'Gratis · Detallado',
+                },
+                {
+                  value: 'openrouter/free',
+                  label: 'OpenRouter — Auto Gratis',
+                  description: 'Selección automática (openrouter/free)',
+                },
+              ]}
+            />
             <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
               Se guarda al instante. Si el modelo elegido llega a saturarse, el servidor cambia automáticamente a otro disponible.
             </span>
@@ -563,6 +591,11 @@ export function SettingsView({
                 <input type="file" accept=".json" style={{ display: 'none' }} onChange={handleImportFile} />
               </label>
             </div>
+            {importError && (
+              <div className="callout warn" style={{ marginTop: 12 }}>
+                {importError}
+              </div>
+            )}
           </div>
 
           <div className="surface-panel">

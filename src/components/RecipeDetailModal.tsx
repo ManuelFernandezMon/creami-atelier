@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { Recipe } from '../types/recipe';
 import { ImagePickerModal } from './ImagePickerModal';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useDismiss } from '../hooks';
 
 interface RecipeDetailModalProps {
@@ -43,6 +44,7 @@ export function RecipeDetailModal({
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [macroMode, setMacroMode] = useState<'pint' | 'serving'>('pint');
   const [showImagePicker, setShowImagePicker] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   useDismiss(onClose);
 
   const toggleIngredient = (id: string) => {
@@ -68,9 +70,7 @@ export function RecipeDetailModal({
   };
 
   const handleDelete = () => {
-    if (window.confirm(`¿Eliminar "${recipe.title}" de tu recetario?`)) {
-      onDelete(recipe.id);
-    }
+    setShowDeleteConfirm(true);
   };
 
   return (
@@ -408,6 +408,20 @@ export function RecipeDetailModal({
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        variant="danger"
+        title="Eliminar receta"
+        message={`¿Seguro que quieres eliminar "${recipe.title}" de tu recetario? Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar"
+        cancelLabel="Cancelar"
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={() => {
+          setShowDeleteConfirm(false);
+          onDelete(recipe.id);
+        }}
+      />
     </div>
   );
 }

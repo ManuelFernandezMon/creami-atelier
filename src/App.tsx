@@ -48,6 +48,8 @@ import { SettingsView } from './components/SettingsView';
 import { UpdateBanner } from './components/UpdateBanner';
 import { RecipeActionMenu } from './components/RecipeActionMenu';
 import { useLongPress } from './useLongPress';
+import { CustomSelect } from './components/CustomSelect';
+import { ConfirmDialog } from './components/ConfirmDialog';
 
 type ActiveTab = 'library' | 'explore' | 'ai' | 'settings';
 type SortOption = 'recent' | 'rating' | 'protein' | 'calories';
@@ -74,6 +76,7 @@ export function App() {
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | undefined>(undefined);
 
   const [menuRecipeId, setMenuRecipeId] = useState<string | null>(null);
+  const [deletingRecipe, setDeletingRecipe] = useState<Recipe | null>(null);
   const cardPress = useLongPress(setMenuRecipeId, setViewingRecipeId);
 
   // Auth, sync & update status
@@ -607,17 +610,19 @@ export function App() {
                   />
                 </div>
 
-                <select
-                  aria-label="Ordenar recetas"
-                  className="select-pill"
+                <CustomSelect<SortOption>
+                  ariaLabel="Ordenar recetas"
+                  title="Ordenar recetas"
+                  variant="pill"
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortOption)}
-                >
-                  <option value="recent">Más recientes</option>
-                  <option value="rating">Mejor valoradas</option>
-                  <option value="protein">Más proteína</option>
-                  <option value="calories">Menos calorías</option>
-                </select>
+                  onChange={(val) => setSortBy(val)}
+                  options={[
+                    { value: 'recent', label: 'Más recientes' },
+                    { value: 'rating', label: 'Mejor valoradas' },
+                    { value: 'protein', label: 'Más proteína' },
+                    { value: 'calories', label: 'Menos calorías' },
+                  ]}
+                />
               </div>
 
               <div className="chips-scroll" role="group" aria-label="Filtros por programa y estilo">
@@ -898,11 +903,29 @@ export function App() {
           onEdit={handleEditRecipe}
           onDuplicate={handleDuplicateRecipe}
           onShare={handleShareRecipe}
-          onDelete={(r) => {
-            if (window.confirm(`¿Eliminar "${r.title}" de tu recetario?`)) handleDeleteRecipe(r.id);
-          }}
+          onDelete={(r) => setDeletingRecipe(r)}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(deletingRecipe)}
+        variant="danger"
+        title="Eliminar receta"
+        message={
+          deletingRecipe
+            ? `¿Seguro que quieres eliminar "${deletingRecipe.title}" de tu recetario? Esta acción no se puede deshacer.`
+            : ''
+        }
+        confirmLabel="Eliminar"
+        cancelLabel="Cancelar"
+        onCancel={() => setDeletingRecipe(null)}
+        onConfirm={() => {
+          if (deletingRecipe) {
+            handleDeleteRecipe(deletingRecipe.id);
+          }
+          setDeletingRecipe(null);
+        }}
+      />
 
       {isEditorOpen && (
         <RecipeEditorModal

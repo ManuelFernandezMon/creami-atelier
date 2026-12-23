@@ -36,6 +36,7 @@ import {
   type RandomRecipeStyle,
 } from '../services/geminiService';
 import { ImagePickerModal } from './ImagePickerModal';
+import { CustomSelect } from './CustomSelect';
 
 type AIToolTab = 'create' | 'adapt' | 'tiktok' | 'texture' | 'macros';
 
@@ -434,19 +435,20 @@ export function AIStudioView({
               <label className="field-label" htmlFor="random-prog">
                 Programa para Random
               </label>
-              <select
+              <CustomSelect<DeluxeProgram | 'Auto'>
                 id="random-prog"
-                className="select"
+                title="Programa para Random"
                 value={randomProgram}
-                onChange={(e) => setRandomProgram(e.target.value as DeluxeProgram | 'Auto')}
-              >
-                <option value="Auto">Automático (según el estilo)</option>
-                {randomPrograms.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setRandomProgram(val)}
+                options={[
+                  {
+                    value: 'Auto',
+                    label: 'Automático (según el estilo)',
+                    description: 'La IA elige el mejor programa para el estilo elegido',
+                  },
+                  ...randomPrograms.map((p) => ({ value: p, label: p })),
+                ]}
+              />
             </div>
           </div>
 
@@ -469,19 +471,20 @@ export function AIStudioView({
                 <label className="field-label" htmlFor="ai-prog">
                   Programa Deluxe
                 </label>
-                <select
+                <CustomSelect<DeluxeProgram | 'Auto'>
                   id="ai-prog"
-                  className="select"
+                  title="Programa Deluxe"
                   value={preferredProgram}
-                  onChange={(e) => setPreferredProgram(e.target.value as DeluxeProgram | 'Auto')}
-                >
-                  <option value="Auto">Automático (recomendado)</option>
-                  {DELUXE_PROGRAMS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setPreferredProgram(val)}
+                  options={[
+                    {
+                      value: 'Auto',
+                      label: 'Automático (recomendado)',
+                      description: 'La IA elige el mejor programa según la receta',
+                    },
+                    ...DELUXE_PROGRAMS.map((p) => ({ value: p, label: p })),
+                  ]}
+                />
               </div>
 
               <div className="field">

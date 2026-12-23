@@ -63,6 +63,7 @@ export function ImagePickerModal({
 
   // Camera / Upload state
   const [compressing, setCompressing] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Paste URL state
   const [pastedUrl, setPastedUrl] = useState(
@@ -115,12 +116,13 @@ export function ImagePickerModal({
 
   const handleFileSelected = async (file: File) => {
     setCompressing(true);
+    setUploadError(null);
     try {
       const compressed = await compressImageFile(file);
       onSelect(compressed);
       onClose();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'No se pudo procesar la foto.');
+      setUploadError(err instanceof Error ? err.message : 'No se pudo procesar la foto.');
     } finally {
       setCompressing(false);
     }
@@ -547,6 +549,11 @@ export function ImagePickerModal({
                   />
                 </label>
               </div>
+              {uploadError && (
+                <div className="callout warn" style={{ marginTop: 12, textAlign: 'left' }}>
+                  {uploadError}
+                </div>
+              )}
             </div>
           )}
 

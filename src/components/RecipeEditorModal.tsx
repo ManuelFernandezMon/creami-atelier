@@ -3,6 +3,8 @@ import { Image as ImageIcon, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import type { DeluxeProgram, Ingredient, Recipe, SpinMode } from '../types/recipe';
 import { DELUXE_PROGRAMS, DIETARY_TAGS, PRESET_IMAGES } from '../types/recipe';
 import { ImagePickerModal, type ImagePickerTab } from './ImagePickerModal';
+import { CustomSelect } from './CustomSelect';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useDismiss } from '../hooks';
 
 interface RecipeEditorModalProps {
@@ -59,9 +61,12 @@ export function RecipeEditorModal({
     notes, tags, ingredients, stepsText, calories, protein, carbs, fat, sugar,
   ]);
   const [initialState] = useState(formState);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const requestClose = () => {
-    if (formState === initialState || window.confirm('¿Descartar los cambios sin guardar?')) {
+    if (formState === initialState) {
       onClose();
+    } else {
+      setShowDiscardConfirm(true);
     }
   };
   useDismiss(requestClose);
@@ -179,18 +184,13 @@ export function RecipeEditorModal({
                 <label className="field-label" htmlFor="rec-program">
                   Programa Ninja Creami Deluxe
                 </label>
-                <select
+                <CustomSelect<DeluxeProgram>
                   id="rec-program"
-                  className="select"
+                  title="Programa Ninja Creami Deluxe"
                   value={program}
-                  onChange={(e) => setProgram(e.target.value as DeluxeProgram)}
-                >
-                  {DELUXE_PROGRAMS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setProgram(val)}
+                  options={DELUXE_PROGRAMS.map((p) => ({ value: p, label: p }))}
+                />
               </div>
             </div>
 
@@ -212,16 +212,17 @@ export function RecipeEditorModal({
                 <label className="field-label" htmlFor="rec-mode">
                   Zona de giro
                 </label>
-                <select
+                <CustomSelect<SpinMode>
                   id="rec-mode"
-                  className="select"
+                  title="Zona de giro"
                   value={spinMode}
-                  onChange={(e) => setSpinMode(e.target.value as SpinMode)}
-                >
-                  <option value="Full">Full (Todo el vaso)</option>
-                  <option value="Top">Top (Mitad superior)</option>
-                  <option value="Bottom">Bottom (Mitad inferior)</option>
-                </select>
+                  onChange={(val) => setSpinMode(val)}
+                  options={[
+                    { value: 'Full', label: 'Full (Todo el vaso)', description: 'Procesa los 24 oz completos' },
+                    { value: 'Top', label: 'Top (Mitad superior)', description: 'Solo la mitad superior del vaso' },
+                    { value: 'Bottom', label: 'Bottom (Mitad inferior)', description: 'Para terminar la mitad restante' },
+                  ]}
+                />
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="rec-respin">
@@ -365,15 +366,18 @@ export function RecipeEditorModal({
                       value={ing.item}
                       onChange={(e) => updateIngredient(ing.id, 'item', e.target.value)}
                     />
-                    <select
-                      className="select"
+                    <CustomSelect<Ingredient['group']>
+                      ariaLabel="Grupo de ingrediente"
+                      title="Momento del ingrediente"
+                      variant="compact"
                       value={ing.group}
-                      onChange={(e) => updateIngredient(ing.id, 'group', e.target.value)}
-                    >
-                      <option value="base">Base</option>
-                      <option value="mix-in">Mix-In</option>
-                      <option value="respin">Re-spin</option>
-                    </select>
+                      onChange={(val) => updateIngredient(ing.id, 'group', val)}
+                      options={[
+                        { value: 'base', label: 'Base', description: 'Se congela 24 h en el vaso' },
+                        { value: 'mix-in', label: 'Mix-In', description: 'Trozos o toppings al final' },
+                        { value: 'respin', label: 'Re-spin', description: 'Líquido extra para cremosidad' },
+                      ]}
+                    />
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
@@ -508,6 +512,20 @@ export function RecipeEditorModal({
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={showDiscardConfirm}
+        variant="warning"
+        title="¿Descartar cambios?"
+        message="Tienes cambios sin guardar en esta receta. Si sales ahora, se perderán."
+        confirmLabel="Descartar"
+        cancelLabel="Seguir editando"
+        onCancel={() => setShowDiscardConfirm(false)}
+        onConfirm={() => {
+          setShowDiscardConfirm(false);
+          onClose();
+        }}
+      />
     </div>
   );
 }
