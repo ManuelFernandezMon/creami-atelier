@@ -77,10 +77,10 @@ async function callGroqModel(
       body: JSON.stringify({
         model,
         temperature,
-        // gpt-oss is a reasoning model: keep reasoning short and leave room for it.
-        reasoning_effort: 'low',
+        // gpt-oss is a reasoning model: medium effort improves recipe accuracy & proportions while staying fast.
+        reasoning_effort: 'medium',
         include_reasoning: false,
-        max_completion_tokens: 3000,
+        max_completion_tokens: 4000,
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: systemInstruction },

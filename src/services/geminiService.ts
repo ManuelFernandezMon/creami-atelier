@@ -293,10 +293,11 @@ function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): stri
     return [
       'NIVEL DE COMPLEJIDAD: BÁSICO / FÁCIL (ESTRICTO):',
       '- El arreglo "ingredients" completo DEBE tener EXACTAMENTE entre 3 y 5 ingredientes comunes de supermercado (ni menos de 3 ni más de 5 en total).',
-      '- NO agregues ingredientes de grupo "respin" ni mix-ins extra si eso hace que el total pase de 5.',
+      '- Si el postre o sabor pedido lleva un mix-in emblemático (por ejemplo, galletas Graham en Key Lime Pie o S\'mores, galletas Oreo en Cookies & Cream, chispas de chocolate en Mint Choc Chip), SIEMPRE inclúyelo dentro de los 5 ingredientes (usa 4 en la base + 1 mix-in); NUNCA sacrifiques el ingrediente que le da identidad al postre.',
+      '- NO pongas el líquido del re-spin dentro de "ingredients" (ponlo solo en "respinLiquid").',
       '- SÍ puedes usar goma xantana (1/4 cdta) para lograr mayor cremosidad y cuerpo.',
       '- PROHIBIDO usar otros ingredientes raros o difíciles de conseguir (nada de goma guar, inulina, dextrosa, leche en polvo, yemas temperadas ni cocción al fuego).',
-      '- Máximo 3 o 4 pasos súper cortos y directos (mezclar, congelar 24h, procesar).',
+      '- Máximo 3 o 4 pasos claros y directos (mezclar base, congelar 24h, procesar, y Mix-In si lleva).',
     ].join('\n');
   }
   if (complexity === 'gourmet') {
@@ -312,6 +313,107 @@ function getComplexityInstruction(complexity: RecipeComplexity = 'simple'): stri
     '- El arreglo "ingredients" completo DEBE tener EXACTAMENTE entre 5 y 7 ingredientes accesibles (mínimo 5, máximo 7; puedes incluir pudín instantáneo o queso crema y 1 o 2 mix-ins).',
     '- Sin cocción complicada, preparación rápida en licuadora en 4 o 5 pasos claros.',
   ].join('\n');
+}
+
+const CULINARY_PERFECTION_RULES = `
+REGLAS DE EXCELENCIA CULINARIA PARA NINJA CREAMI DELUXE (OBLIGATORIAS):
+1. AUTENTICIDAD DEL POSTRE: Si el usuario pide un postre o sabor icónico (ej. Key Lime Pie / Pay de Limón, Cheesecake, Tiramisú, S'mores, Cookies & Cream, Rocky Road, Snickers, Banana Split, Tres Leches, Pie de Manzana, Mint Chocolate Chip), DEBES incluir TODOS los componentes que lo definen — especialmente su base/galleta o mix-in característico (ej. Key Lime Pie → SIEMPRE incluye galletas Graham trituradas como mix-in + jugo/ralladura de limón + base cremosa estilo pie; S'mores → chocolate + malvaviscos + galleta Graham; Tiramisú → café espresso + queso crema/mascarpone + cacao/galleta; Cookies & Cream → galletas tipo Oreo en mix-in; Snickers → maní + caramelo + chocolate).
+2. PROPORCIÓN EXACTA PARA VASO DE 24 OZ (710 ML): La mezcla líquida/base (antes de mix-ins) debe sumar entre 550 ml y 660 ml para quedar cerca de la línea MAX FILL sin desbordarse ni quedar medio vacío.
+3. TEXTURA CREMOSA (NUNCA HIELO DURO): Equilibra grasa/lácteo o fruta densa + dulzor adecuado (o endulzante 0 cal + goma xantana si es sin azúcar/ligero). Si lleva alcohol (rompope, ron, Baileys), usa una cantidad moderada (60–120 ml de licor cremoso o 30–45 ml de licor fuerte) para que congele sólido en 24 h.
+4. COHERENCIA TOTAL ENTRE INGREDIENTES, GRUPOS Y PASOS:
+   - Todos los ingredientes listados en "ingredients" DEBEN usarse con el mismo nombre en "steps", y ningún ingrediente mencionado en "steps" puede faltar en "ingredients".
+   - Los ingredientes crujientes o con trozos (galletas Graham, Oreo, chispas de chocolate, nueces, malvaviscos, trozos de brownie) DEBEN ir con "group": "mix-in" y añadirse DESPUÉS del primer giro haciendo un hueco en el centro y usando el botón Mix-In (nunca antes de congelar).
+5. ESPAÑOL 100% NATURAL Y PASOS REALISTAS:
+   - Escribe TODOS los títulos, ingredientes, unidades (ml, g, cdas, cdta, taza) y pasos en español natural (nunca mezcles inglés como "cream cheese" o "cup").
+   - La Ninja Creami Deluxe es una heladera (NO un horno): NUNCA digas "precalienta la máquina" ni pasos que no existan en la Ninja Creami Deluxe.
+`;
+
+const SIGNATURE_DISH_CHECKS: Array<{
+  trigger: RegExp;
+  dishName: string;
+  requirements: Array<{ label: string; pattern: RegExp }>;
+}> = [
+  {
+    trigger: /\b(key\s*lime\s*pie|pay\s*de\s*lim[oó]n|pie\s*de\s*lim[oó]n)\b/i,
+    dishName: 'Key Lime Pie / Pay de Limón',
+    requirements: [
+      { label: 'galletas Graham (o galletas tipo María/digestivas como mix-in)', pattern: /\b(graham|galleta|maria|digestiv|crust|base\s*de\s*galleta)\b/i },
+      { label: 'limón / lima (jugo o ralladura)', pattern: /\b(lim[oó]n|lima|lime)\b/i },
+    ],
+  },
+  {
+    trigger: /\b(s'?mores|smores)\b/i,
+    dishName: "S'mores",
+    requirements: [
+      { label: 'galletas Graham (mix-in)', pattern: /\b(graham|galleta)\b/i },
+      { label: 'malvaviscos / marshmallows (mix-in)', pattern: /\b(malvavisco|marshmallow|bomb[oó]n|nube)\b/i },
+      { label: 'chocolate / cacao', pattern: /\b(chocolate|cacao)\b/i },
+    ],
+  },
+  {
+    trigger: /\b(cookies\s*(&|and|y|n)?\s*cream|oreo)\b/i,
+    dishName: 'Cookies & Cream',
+    requirements: [
+      { label: 'galletas tipo Oreo / de chocolate (mix-in)', pattern: /\b(oreo|galleta)\b/i },
+    ],
+  },
+  {
+    trigger: /\b(tiramis[uú])\b/i,
+    dishName: 'Tiramisú',
+    requirements: [
+      { label: 'café / espresso', pattern: /\b(caf[eé]|espresso)\b/i },
+      { label: 'mascarpone o queso crema', pattern: /\b(mascarpone|queso\s*crema)\b/i },
+    ],
+  },
+  {
+    trigger: /\b(cheesecake|pastel\s*de\s*queso|tarta\s*de\s*queso)\b/i,
+    dishName: 'Cheesecake',
+    requirements: [
+      { label: 'queso crema', pattern: /\b(queso\s*crema|cream\s*cheese|mascarpone)\b/i },
+      { label: 'galletas Graham / María (mix-in)', pattern: /\b(graham|galleta|maria|digestiv)\b/i },
+    ],
+  },
+  {
+    trigger: /\b(snickers)\b/i,
+    dishName: 'Snickers',
+    requirements: [
+      { label: 'maní / cacahuate', pattern: /\b(man[ií]|cacahuat|peanut)\b/i },
+      { label: 'caramelo o dulce de leche', pattern: /\b(caramelo|dulce\s*de\s*leche|cajeta|caramel)\b/i },
+      { label: 'chocolate / cacao', pattern: /\b(chocolate|cacao)\b/i },
+    ],
+  },
+  {
+    trigger: /\b(rocky\s*road)\b/i,
+    dishName: 'Rocky Road',
+    requirements: [
+      { label: 'chocolate / cacao', pattern: /\b(chocolate|cacao)\b/i },
+      { label: 'malvaviscos / marshmallows (mix-in)', pattern: /\b(malvavisco|marshmallow|bomb[oó]n)\b/i },
+      { label: 'almendras o nueces (mix-in)', pattern: /\b(almendra|nuez|nueces|pecana|man[ií])\b/i },
+    ],
+  },
+  {
+    trigger: /\b(mint\s*choc|menta\s*(con|y)?\s*choc)\b/i,
+    dishName: 'Mint Chocolate Chip',
+    requirements: [
+      { label: 'menta / hierbabuena', pattern: /\b(menta|hierbabuena|peppermint|mint)\b/i },
+      { label: 'chispas o trozos de chocolate (mix-in)', pattern: /\b(chocolate|chispas|chips|cacao)\b/i },
+    ],
+  },
+];
+
+function getMissingSignatureElements(prompt: string, recipe: Recipe): { dishName: string; missing: string[] } | null {
+  const ingText = recipe.ingredients.map((i) => i.item).join(' ');
+  for (const check of SIGNATURE_DISH_CHECKS) {
+    if (check.trigger.test(prompt)) {
+      const missing = check.requirements
+        .filter((req) => !req.pattern.test(ingText))
+        .map((req) => req.label);
+      if (missing.length > 0) {
+        return { dishName: check.dishName, missing };
+      }
+    }
+  }
+  return null;
 }
 
 const PROTEIN_POWDER_REGEX =
@@ -366,7 +468,8 @@ function getMissingPromptKeywords(recipe: Recipe, keywords: string[]): string[] 
 /**
  * Asks the AI once more when the reply breaks a rule: more than 5 ingredients on the
  * "simple" level, a different program than the one the user chose, protein powder
- * when not requested, or ignoring the user's requested ingredients/flavors.
+ * when not requested, ignoring the user's requested ingredients/flavors, or omitting
+ * signature elements of a classic dessert (e.g. graham crackers in Key Lime Pie).
  */
 async function requestRecipe(
   complexity: RecipeComplexity,
@@ -399,6 +502,9 @@ async function requestRecipe(
       (promptKeywords.length <= 2
         ? missingKeywords.length > 0
         : missingKeywords.length > Math.floor(promptKeywords.length / 2));
+    const missingSignature = requiredPrompt
+      ? getMissingSignatureElements(requiredPrompt, recipe)
+      : null;
 
     return {
       recipe: program && rightProgram ? { ...recipe, program } : recipe,
@@ -407,11 +513,18 @@ async function requestRecipe(
       unwantedProtein,
       offTopic,
       missingKeywords,
+      missingSignature,
     };
   };
 
   const first = await attempt('');
-  if (first.rightProgram && !first.tooLong && !first.unwantedProtein && !first.offTopic) {
+  if (
+    first.rightProgram &&
+    !first.tooLong &&
+    !first.unwantedProtein &&
+    !first.offTopic &&
+    !first.missingSignature
+  ) {
     return first.recipe;
   }
 
@@ -421,9 +534,14 @@ async function requestRecipe(
       `tu respuesta anterior IGNORÓ lo que pidió el usuario ("${requiredPrompt}"). Faltan: ${first.missingKeywords.join(', ')}. DEBES crear una receta protagonizada EXACTAMENTE por "${requiredPrompt}" e incluir esos ingredientes tal cual en "ingredients" y en el título, SIN sustituirlos por otros sabores.`
     );
   }
+  if (first.missingSignature) {
+    corrections.push(
+      `una receta auténtica de ${first.missingSignature.dishName} DEBE incluir obligatoriamente: ${first.missingSignature.missing.join(' y ')}. Reformula la receta para incluirlos (ajusta la base si es necesario para respetar el número de ingredientes) y colócalos en los pasos.`
+    );
+  }
   if (first.tooLong) {
     corrections.push(
-      `tu respuesta anterior tenía ${first.recipe.ingredients.length} ingredientes. Devuelve como máximo 5, con los pasos y macros coherentes.`
+      `tu respuesta anterior tenía ${first.recipe.ingredients.length} ingredientes. Devuelve como máximo 5 en total (por ejemplo, 4 en la base + 1 mix-in), con los pasos y macros coherentes.`
     );
   }
   if (!first.rightProgram) {
@@ -448,8 +566,10 @@ async function requestRecipe(
   if (usable.length === 0) {
     throw new Error(`La IA no logró crear la receta para el programa ${program}. Intenta de nuevo.`);
   }
-  const onTopic = usable.filter((r) => !r.offTopic);
-  const topicPool = onTopic.length > 0 ? onTopic : usable;
+  const withSignature = usable.filter((r) => !r.missingSignature);
+  const sigPool = withSignature.length > 0 ? withSignature : usable;
+  const onTopic = sigPool.filter((r) => !r.offTopic);
+  const topicPool = onTopic.length > 0 ? onTopic : sigPool;
   const cleanProtein = topicPool.filter((r) => !r.unwantedProtein);
   const pool = cleanProtein.length > 0 ? cleanProtein : topicPool;
   return pool.reduce((best, r) =>
@@ -515,6 +635,7 @@ REGLA INQUEBRANTABLE — FIDELIDAD A LA SOLICITUD DEL USUARIO:
 - PROHIBIDO ignorar, cambiar o sustituir lo que pidió el usuario por otro sabor o ingrediente diferente (por ejemplo, si el usuario dice "tengo rompope", la receta DEBE ser Helado de Rompope llevando rompope como ingrediente principal — NUNCA lo cambies por ron con frutos rojos ni por otro sabor no pedido).
 - Si el usuario menciona una bebida cremosa o licor (ej. rompope, ponche crema, Baileys, ron, amaretto), úsalo tal cual en proporción adecuada para que congele bien en la Ninja Creami Deluxe y acompáñalo solo con ingredientes complementarios naturales (ej. leche, crema, vainilla, canela).
 - Respeta estrictamente TODAS las reglas dietéticas y el nivel de complejidad solicitado.`,
+    CULINARY_PERFECTION_RULES,
     dietaryRules,
     complexityRule,
     RECIPE_JSON_SCHEMA_NOTE,
@@ -700,6 +821,7 @@ REGLAS CRÍTICAS:
 - PROHIBIDO usar ingredientes raros, pretenciosos o difíciles de hallar en un supermercado normal (NADA de sal rosa del Himalaya, agua de rosas, lavanda, cardamomo, azafrán, yuzu, sésamo negro, tahini, trufa, flores comestibles, pimienta rosa ni especias exóticas raras). Si necesitas una pizca de sal, usa simplemente "sal" común (o no la pongas).
 - PROHIBIDO repetir cualquiera de las recetas ya generadas o sus ingredientes protagonistas principales.`,
     programRule,
+    CULINARY_PERFECTION_RULES,
     dietaryRules,
     complexityRule,
     RECIPE_JSON_SCHEMA_NOTE,
