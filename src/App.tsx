@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import type { AppSettings, DeluxeProgram, Recipe } from './types/recipe';
 import { DELUXE_PROGRAMS } from './types/recipe';
-import { DISCOVERY_IDEAS } from './data/starterRecipes';
 import {
   deleteRecipeFromCloud,
   isCloudConfigured,
@@ -50,6 +49,7 @@ import { RecipeActionMenu } from './components/RecipeActionMenu';
 import { useLongPress } from './useLongPress';
 import { CustomSelect } from './components/CustomSelect';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { DiscoverView } from './components/DiscoverView';
 
 type ActiveTab = 'library' | 'explore' | 'ai' | 'settings';
 type SortOption = 'recent' | 'rating' | 'protein' | 'calories';
@@ -772,43 +772,13 @@ export function App() {
           </section>
         )}
 
-        {/* VIEW 2: EXPLORE NEW RECIPES */}
+        {/* VIEW 2: EXPLORE / DISCOVER DAILY ONLINE RECIPES */}
         {activeTab === 'explore' && (
-          <section aria-label="Explorar nuevas ideas para Ninja Creami Deluxe">
-            <div className="page-header">
-              <div>
-                <h1 className="page-title">Explorar Nuevas Recetas</h1>
-                <p className="page-lead">
-                  Ideas virales y exclusivas para los {DELUXE_PROGRAMS.length} programas de la Ninja Creami Deluxe. Toca cualquiera para generarla al instante con medidas exactas de 24 oz.
-                </p>
-              </div>
-            </div>
-
-            <div className="idea-grid">
-              {DISCOVERY_IDEAS.map((idea) => (
-                <div key={idea.id} className="idea-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <span className="mini-tag ai">{idea.program}</span>
-                    <span className="mini-tag protein">{idea.badge}</span>
-                  </div>
-                  <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.22rem', margin: '4px 0 0' }}>
-                    {idea.title}
-                  </h2>
-                  <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--ink-secondary)', flex: 1 }}>
-                    {idea.description}
-                  </p>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ alignSelf: 'flex-start', marginTop: 6 }}
-                    onClick={() => launchIdeaInAI(idea.prompt)}
-                  >
-                    <Sparkles size={14} /> Generar receta 24 oz
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
+          <DiscoverView
+            existingTitles={recipes.map((r) => r.title)}
+            onSaveRecipe={handleSaveRecipe}
+            onLaunchIdeaInAI={launchIdeaInAI}
+          />
         )}
 
         {/* VIEW 3: GEMINI AI STUDIO */}
