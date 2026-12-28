@@ -269,8 +269,11 @@ async function normalizeGeneratedRecipe(raw: Record<string, unknown>): Promise<R
   };
 }
 
+export type PromptMode = 'recipe' | 'ingredients';
+
 export interface GenerateRecipeOptions {
   prompt: string;
+  promptMode?: PromptMode;
   program?: DeluxeProgram | 'Auto';
   complexity?: RecipeComplexity;
   dietaryGoals: string[];
@@ -620,6 +623,7 @@ export async function generateDeluxeRecipe(
   options: GenerateRecipeOptions
 ): Promise<Recipe> {
   const level = options.complexity || 'simple';
+  const promptMode = options.promptMode || 'recipe';
   const complexityRule = getComplexityInstruction(level);
   const wantsHighProtein =
     options.dietaryGoals.includes('Alto en Proteína') ||
@@ -628,11 +632,22 @@ export async function generateDeluxeRecipe(
   const dietaryRules = getDietaryConstraintRules(options.dietaryGoals, wantsHighProtein);
   const explicitProgram =
     options.program && options.program !== 'Auto' ? options.program : undefined;
+
+  const modeRule =
+    promptMode === 'ingredients'
+      ? `MODO ACTIVO — INGREDIENTES QUE EL USUARIO TIENE EN CASA:
+- El usuario te escribió uno o varios INGREDIENTES que tiene disponibles: "${options.prompt}".
+- Tu misión es crear una receta deliciosa, práctica y creativa para Ninja Creami Deluxe (24 oz) que APROVECHE TODOS esos ingredientes como protagonistas principales (apareciendo tal cual en "ingredients" y reflejados en el título).
+- Completa la receta únicamente con ingredientes básicos comunes de casa/supermercado (leche, crema, azúcar o endulzante, vainilla, canela, etc.) que combinen de maravilla con lo que tiene el usuario para lograr una textura cremosa perfecta.
+- PROHIBIDO ignorar, reemplazar o omitir cualquiera de los ingredientes que indicó el usuario.`
+      : `MODO ACTIVO — RECETA O SABOR QUE EL USUARIO QUIERE CREAR:
+- El usuario quiere preparar específicamente esta RECETA / SABOR: "${options.prompt}".
+- Crea la versión más auténtica, deliciosa y fiel posible de ese helado/postre para Ninja Creami Deluxe (24 oz), incluyendo todos sus ingredientes y mix-ins emblemáticos.
+- PROHIBIDO cambiar o sustituir el sabor o postre pedido por otro distinto.`;
+
   const system = [
     `Eres un maestro heladero especializado en la máquina Ninja Creami Deluxe (vasos de 24 oz / 710 ml). Hablas español natural y preciso.
-REGLA INQUEBRANTABLE — FIDELIDAD A LA SOLICITUD DEL USUARIO:
-- TODOS los ingredientes y/o sabores que el usuario mencione en su solicitud DEBEN ser el protagonista principal de la receta y aparecer explícitamente con ese mismo nombre en el título y en el arreglo "ingredients".
-- PROHIBIDO ignorar, cambiar o sustituir lo que pidió el usuario por otro sabor o ingrediente diferente (por ejemplo, si el usuario dice "tengo rompope", la receta DEBE ser Helado de Rompope llevando rompope como ingrediente principal — NUNCA lo cambies por ron con frutos rojos ni por otro sabor no pedido).
+${modeRule}
 - Si el usuario menciona una bebida cremosa o licor (ej. rompope, ponche crema, Baileys, ron, amaretto), úsalo tal cual en proporción adecuada para que congele bien en la Ninja Creami Deluxe y acompáñalo solo con ingredientes complementarios naturales (ej. leche, crema, vainilla, canela).
 - Respeta estrictamente TODAS las reglas dietéticas y el nivel de complejidad solicitado.`,
     CULINARY_PERFECTION_RULES,
@@ -643,7 +658,9 @@ REGLA INQUEBRANTABLE — FIDELIDAD A LA SOLICITUD DEL USUARIO:
     .filter(Boolean)
     .join('\n');
   const userPrompt = [
-    `SOLICITUD OBLIGATORIA DEL USUARIO (usa exactamente estos ingredientes/sabores como protagonistas): ${options.prompt}`,
+    promptMode === 'ingredients'
+      ? `INGREDIENTES QUE TENGO EN CASA (úsalos obligatoriamente como protagonistas de la receta): ${options.prompt}`
+      : `RECETA / SABOR QUE QUIERO CREAR (hazlo fiel y auténtico): ${options.prompt}`,
     explicitProgram ? `Programa preferido: ${explicitProgram}` : 'Elige el mejor programa Deluxe.',
     options.dietaryGoals.length > 0 ? `Preferencias obligatorias: ${options.dietaryGoals.join(', ')}` : '',
     options.maxCalories ? `Calorías máximas objetivo (todo el vaso): ${options.maxCalories} kcal` : '',

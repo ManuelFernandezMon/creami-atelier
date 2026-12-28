@@ -33,6 +33,7 @@ import {
   getDemoRecipe,
   importRecipeFromTikTok,
   RANDOM_RECIPE_STYLES,
+  type PromptMode,
   type RandomRecipeStyle,
 } from '../services/geminiService';
 import { ImagePickerModal } from './ImagePickerModal';
@@ -48,6 +49,15 @@ const COMPLEXITY_OPTIONS: Array<{
   { value: 'simple', label: 'Básico', desc: '3–5 ing. comunes' },
   { value: 'intermediate', label: 'Intermedio', desc: '5–7 ing. + mix-ins' },
   { value: 'gourmet', label: 'Gourmet', desc: 'Estilo heladería' },
+];
+
+const PROMPT_MODE_OPTIONS: Array<{
+  value: PromptMode;
+  label: string;
+  desc: string;
+}> = [
+  { value: 'recipe', label: 'Receta que quiero crear', desc: 'Un sabor o postre específico' },
+  { value: 'ingredients', label: 'Ingrediente(s) que tengo', desc: 'Crea una receta con lo que tengo' },
 ];
 
 interface AIStudioViewProps {
@@ -80,6 +90,7 @@ export function AIStudioView({
   const [showImagePicker, setShowImagePicker] = useState(false);
 
   // Create state
+  const [promptMode, setPromptMode] = useState<PromptMode>('recipe');
   const [prompt, setPrompt] = useState('');
   const [preferredProgram, setPreferredProgram] = useState<DeluxeProgram | 'Auto'>('Auto');
   const [complexity, setComplexity] = useState<RecipeComplexity>('simple');
@@ -120,6 +131,7 @@ export function AIStudioView({
   useEffect(() => {
     if (initialPrompt) {
       setActiveTab('create');
+      setPromptMode('recipe');
       setPrompt(initialPrompt);
       onClearInitialPrompt?.();
     }
@@ -131,7 +143,11 @@ export function AIStudioView({
 
   const handleGenerate = async (demoMode = false) => {
     if (!prompt.trim()) {
-      setError('Cuéntale a la IA qué sabor, ingredientes o antojo tienes.');
+      setError(
+        promptMode === 'ingredients'
+          ? 'Escribe uno o más ingredientes que tengas a mano (ej. bananas, fresas, rompope).'
+          : 'Escribe el sabor o la receta de helado que quieres crear.'
+      );
       return;
     }
     setError(null);
@@ -143,6 +159,7 @@ export function AIStudioView({
         ? getDemoRecipe(prompt)
         : await generateDeluxeRecipe(settings.geminiApiKey, settings.geminiModel, {
             prompt,
+            promptMode,
             program: preferredProgram,
             complexity,
             dietaryGoals: dietGoals,
@@ -452,13 +469,39 @@ export function AIStudioView({
 
           <div className="form-grid">
             <div className="field">
+              <span className="field-label">¿Qué vas a escribir?</span>
+              <div className="form-grid form-grid-2" style={{ gap: 8 }}>
+                {PROMPT_MODE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`ai-tab-card ${promptMode === opt.value ? 'active' : ''}`}
+                    style={{ padding: '10px 12px', justifyContent: 'center', textAlign: 'center' }}
+                    onClick={() => setPromptMode(opt.value)}
+                  >
+                    <div>
+                      <div className="ai-tab-title">{opt.label}</div>
+                      <div className="ai-tab-sub">{opt.desc}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field">
               <label className="field-label" htmlFor="ai-prompt">
-                ¿Qué helado quieres crear o qué ingredientes tienes a mano?
+                {promptMode === 'ingredients'
+                  ? '¿Qué ingrediente o ingredientes tienes a mano?'
+                  : '¿Qué receta o sabor de helado quieres crear?'}
               </label>
               <textarea
                 id="ai-prompt"
                 className="textarea"
-                placeholder="Ej. Tengo leche de almendra, yogurt griego, proteína de vainilla y fresas. Quiero un helado súper cremoso con menos de 350 kcal."
+                placeholder={
+                  promptMode === 'ingredients'
+                    ? 'Ej. Bananas maduras — o leche de almendra, yogurt griego y fresas — o rompope...'
+                    : 'Ej. Helado de Key Lime Pie con galletas Graham, Gelato de pistacho, o Helado de banana y dulce de leche...'
+                }
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
